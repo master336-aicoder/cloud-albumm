@@ -1,0 +1,80 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "CloudAlbum",
+  "version": "0.1.0",
+  "identifier": "com.cloudalbum.desktop",
+  "build": {
+    "beforeDevCommand": "npm --prefix ../web run dev",
+    "devUrl": "http://localhost:5173",
+    "beforeBuildCommand": "npm --prefix ../web run build",
+    "frontendDist": "../../web/dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "CloudAlbum",
+        "width": 1400,
+        "height": 900,
+        "minWidth": 1024,
+        "minHeight": 680,
+        "center": true,
+        "visible": false,
+        "resizable": true,
+        "dragDropEnabled": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self' ipc: http://ipc.localhost; img-src 'self' asset: http://asset.localhost data: blob: http: https:; media-src 'self' asset: http://asset.localhost blob: http: https:; connect-src 'self' ipc: http://ipc.localhost http: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+    },
+    "trayIcon": {
+      "iconPath": "icons/32x32.png",
+      "iconAsTemplate": false
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "msi"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
+    "resources": ["resources/**/*"],
+    "createUpdaterArtifacts": false,
+    "publisher": "CloudAlbum",
+    "copyright": "Copyright (c) 2026 CloudAlbum",
+    "category": "Photography",
+    "shortDescription": "自托管云相册桌面客户端",
+    "longDescription": "CloudAlbum 桌面客户端：连接自托管实例或以内置服务单机运行，支持托盘常驻、监视文件夹自动导入、拖拽上传与系统通知。",
+    "windows": {
+      "digestAlgorithm": "sha256",
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper",
+        "silent": true
+      },
+      "nsis": {
+        "displayLanguageSelector": false,
+        "languages": ["SimpChinese", "English"],
+        "installMode": "perMachine",
+        "compression": "lzma"
+      },
+      "wix": {
+        "language": ["zh-CN"]
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "active": true,
+      "endpoints": [
+        "https://updates.cloudalbum.example/desktop/{{target}}/{{arch}}/{{current_version}}"
+      ],
+      "pubkey": "U+Kywsf5IWOcJO3Lg7EsJj+XH3tSXyQHZJ1LGIuR4hQhUG7yzwt6csu794W8ZijxDadbl21LimY=",
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
+}

@@ -1,0 +1,38 @@
+# build output
+server/target/
+server/src/main/resources/static/
+web/dist/
+web/node_modules/
+*.class
+
+# desktop (Tauri)
+desktop/node_modules/
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
+desktop/src-tauri/resources/cloudalbum-server.jar
+desktop/src-tauri/resources/runtime/
+desktop/src-tauri/target/release/bundle/
+*.sig
+
+# runtime data
+data/
+server/data/
+*.log
+*.log.*
+health.json
+login.json
+thumb.jpg
+content.bin
+range.bin
+
+# IDE / OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+
+# local secrets
+.env
+.env.*
+application-local.yml

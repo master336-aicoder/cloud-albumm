@@ -1,0 +1,50 @@
+# 桌面单机模式（Tauri sidecar）：H2 file + 本地目录 + 优雅停机
+# 由 desktop/src-tauri 的 LocalRuntime 通过环境变量注入端口、数据目录与密钥。
+server:
+  shutdown: graceful
+  address: 127.0.0.1
+
+spring:
+  lifecycle:
+    timeout-per-shutdown-phase: 15s
+  datasource:
+    url: jdbc:h2:file:./data/db/cloudalbum;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;AUTO_SERVER=TRUE
+    username: sa
+    password: ""
+    hikari:
+      maximum-pool-size: 8
+      minimum-idle: 2
+  flyway:
+    clean-disabled: true
+
+app:
+  instance-name: CloudAlbum Desktop
+  desktop:
+    enabled: true
+  demo:
+    seed: false
+  security:
+    # WebView 来源（Windows 为 http://tauri.localhost，macOS/Linux 为 tauri://localhost）
+    cors-allowed-origins:
+      - http://tauri.localhost
+      - https://tauri.localhost
+      - tauri://localhost
+      - http://localhost:5173
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,shutdown
+  endpoint:
+    health:
+      show-details: never
+    shutdown:
+      enabled: true
+
+logging:
+  level:
+    root: INFO
+    com.cloudalbum: INFO
+  file:
+    name: ${APP_CACHE_DIR:./data}/../logs/server.log

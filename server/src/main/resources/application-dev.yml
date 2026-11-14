@@ -1,0 +1,8 @@
+logging:
+  level:
+    com.cloudalbum: DEBUG
+    org.springframework.security: INFO
+
+app:
+  demo:
+    seed: true

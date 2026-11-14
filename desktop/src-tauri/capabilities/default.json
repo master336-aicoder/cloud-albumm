@@ -1,0 +1,24 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "CloudAlbum 桌面端最小权限集：仅开放窗口、事件、对话框、通知、文件定位、自启、更新与日志。",
+  "windows": ["main", "asset-*"],
+  "permissions": [
+    "core:default",
+    "core:event:default",
+    "core:window:allow-show",
+    "core:window:allow-hide",
+    "core:window:allow-close",
+    "core:window:allow-set-focus",
+    "core:window:allow-set-title",
+    "core:window:allow-is-visible",
+    "core:webview:allow-create-webview-window",
+    "core:webview:allow-get-all-webviews",
+    "dialog:default",
+    "notification:default",
+    "opener:default",
+    "autostart:default",
+    "updater:default",
+    "log:default"
+  ]
+}

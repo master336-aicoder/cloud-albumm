@@ -1,0 +1,157 @@
+server:
+  port: 8080
+  compression:
+    enabled: true
+    mime-types: application/json,text/html,text/css,application/javascript,image/svg+xml
+  tomcat:
+    threads:
+      max: 200
+      min-spare: 20
+    max-swallow-size: 20MB
+  servlet:
+    encoding:
+      charset: UTF-8
+      force: true
+
+spring:
+  application:
+    name: cloudalbum
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: jdbc:h2:mem:cloudalbum;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: ""
+    hikari:
+      maximum-pool-size: 20
+      minimum-idle: 4
+      connection-timeout: 5000
+  jpa:
+    open-in-view: false
+    hibernate:
+      # 数据库结构由 Flyway 持有；实体仅做映射，避免 JPA 隐式改表。
+      ddl-auto: none
+    properties:
+      hibernate:
+        jdbc:
+          batch_size: 50
+          time_zone: UTC
+        order_inserts: true
+        order_updates: true
+        query:
+          in_clause_parameter_padding: true
+    show-sql: false
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+    clean-disabled: false
+  servlet:
+    multipart:
+      max-file-size: 20GB
+      max-request-size: 20GB
+  jackson:
+    default-property-inclusion: non_null
+    serialization:
+      write-dates-as-timestamps: false
+  mvc:
+    async:
+      request-timeout: 300000
+
+app:
+  instance-name: CloudAlbum
+  secret-key: ${APP_SECRET_KEY:}
+  jwt:
+    issuer: cloudalbum
+    access-ttl: 15m
+    refresh-ttl: 7d
+    share-session-ttl: 30m
+  cache-dir: ./data/cache
+  upload-dir: ./data/uploads
+  backup-dir: ./data/backup
+  task:
+    workers: 4
+    thumbnail-workers: 2
+    queue-capacity: 100000
+    batch-size: 200
+    flush-interval-ms: 2000
+    max-attempts: 3
+  library:
+    max-assets: 50000
+    allowed-extensions:
+      image: [jpg, jpeg, png, webp, gif, bmp, tif, tiff, heic, heif, avif]
+      video: [mp4, mov, m4v, avi, mkv, webm]
+    max-file-bytes: 21474836480
+  thumb:
+    sizes:
+      s: 320
+      m: 800
+      l: 1600
+    quality:
+      s: 78
+      m: 82
+      l: 85
+    gc-retain-days: 30
+  share:
+    default-ttl-days: 7
+    max-ttl-days: 365
+    max-items: 500
+  security:
+    login-max-fail: 5
+    lock-minutes: 15
+    csrf:
+      enabled: false
+      cookie: ca_csrf
+    argon2:
+      memory-kb: 65536
+      iterations: 3
+      parallelism: 4
+    rate-limit:
+      login-per-minute: 5
+      share-unlock-per-minute: 5
+      upload-per-minute: 60
+      global-per-minute: 600
+    cors-allowed-origins:
+      - http://localhost:5173
+  transcode:
+    enabled: true
+    ffmpeg: ffmpeg
+    concurrency: 1
+  zip:
+    max-bytes: 4294967296
+    max-items: 2000
+  demo:
+    seed: true
+    seed-count: 24
+  backup:
+    include-thumbs: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: when_authorized
+      probes:
+        enabled: true
+  metrics:
+    tags:
+      application: cloudalbum
+
+logging:
+  level:
+    root: INFO
+    com.cloudalbum: DEBUG
+    org.hibernate.SQL: WARN
+  pattern:
+    console: "%d{HH:mm:ss.SSS} %-5level [%X{traceId:-}] %logger{36} - %msg%n"
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
