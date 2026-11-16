@@ -1,0 +1,260 @@
+package com.cloudalbum.api;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.MethodOrderer;
+import org.junit.jupiter.api.Order;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.api.TestMethodOrder;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import com.cloudalbum.library.repository.AssetRepository;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Base64;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * 补齐功能案例：资产列表筛选、批量操作、树目录生命周期、存储配置校验与不可达降级。
+ */
+@SpringBootTest(properties = "app.demo.seed=false")
+@AutoConfigureMockMvc
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@TestMethodOrder(MethodOrderer.OrderAnnotation.class)
+class TreeAssetApiTest {
+
+    private static final byte[] PNG = Base64.getDecoder().decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==");
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    @Autowired
+    private AssetRepository assetRepository;
+
+    private String token;
+    private Path tempDir;
+    private Long backendId;
+    private Long libraryId;
+    private Long assetId;
+    private Long tagId;
+
+    private String auth() {
+        return "Bearer " + token;
+    }
+
+    private JsonNode json(org.springframework.test.web.servlet.MvcResult result) throws Exception {
+        return objectMapper.readTree(result.getResponse().getContentAsString(StandardCharsets.UTF_8));
+    }
+
+    private String adminToken() throws Exception {
+        var result = mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"admin\",\"password\":\"CloudAlbum@2026\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        return json(result).path("data").path("accessToken").asText();
+    }
+
+    @Test
+    @Order(1)
+    void setupLocalLibraryAndScan() throws Exception {
+        token = adminToken();
+        Path base = Path.of("target").toAbsolutePath();
+        Files.createDirectories(base);
+        tempDir = Files.createTempDirectory(base, "e2e-tree-");
+        Files.createDirectories(tempDir.resolve("2026"));
+        Files.write(tempDir.resolve("2026/demo.png"), PNG);
+
+        var backend = mockMvc.perform(post("/api/v1/storage/backends").header("Authorization", auth())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"E2E 本地\",\"protocol\":\"local\",\"rootPath\":\""
+                                + tempDir.toString().replace("\\", "\\\\") + "\",\"readOnly\":false}"))
+                .andExpect(status().isCreated())
+                .andReturn();
+        backendId = json(backend).path("data").path("id").asLong();
+
+        var library = mockMvc.perform(post("/api/v1/libraries").header("Authorization", auth())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"E2E 库\",\"backendIds\":[" + backendId + "]}"))
+                .andExpect(status().isCreated())
+                .andReturn();
+        libraryId = json(library).path("data").path("id").asLong();
+
+        var scan = mockMvc.perform(post("/api/v1/libraries/" + libraryId + ":scan").header("Authorization", auth()))
+                .andExpect(status().isAccepted())
+                .andReturn();
+        long taskId = json(scan).path("data").path("taskId").asLong();
+        waitScan(taskId);
+    }
+
+    @Test
+    @Order(2)
+    void assetListSupportsLibraryAndPathFilters() throws Exception {
+        var byLibrary = mockMvc.perform(get("/api/v1/assets?libraryId=" + libraryId + "&size=10")
+                        .header("Authorization", auth()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items").isArray())
+                .andReturn();
+        JsonNode items = json(byLibrary).path("data").path("items");
+        assertThat(items.size()).isGreaterThan(0);
+        assetId = items.get(0).path("id").asLong();
+
+        String storageKey = assetRepository.findById(assetId).orElseThrow().getStorageKey();
+        String dir = storageKey.contains("/") ? storageKey.substring(0, storageKey.indexOf("/")) : storageKey;
+        mockMvc.perform(get("/api/v1/assets?libraryId=" + libraryId + "&path=" + dir + "&size=10")
+                        .header("Authorization", auth()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.total").value(1));
+    }
+
+    @Test
+    @Order(3)
+    void batchFavoriteAndTag() throws Exception {
+        mockMvc.perform(post("/api/v1/assets:batch").header("Authorization", auth())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"action\":\"FAVORITE\",\"assetIds\":[" + assetId + "]}"))
+                .andExpect(status().isOk());
+
+        var tag = mockMvc.perform(post("/api/v1/tags").header("Authorization", auth())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"E2E 标签\",\"libraryId\":" + libraryId + "}"))
+                .andExpect(status().isCreated())
+                .andReturn();
+        tagId = json(tag).path("data").path("id").asLong();
+
+        mockMvc.perform(post("/api/v1/assets:batch").header("Authorization", auth())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"action\":\"ADD_TAG\",\"assetIds\":[" + assetId + "],\"tagIds\":[" + tagId + "]}"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    @Order(4)
+    void treeDirectoryLifecycle() throws Exception {
+        String parent = "dir:" + backendId + ":/";
+        var created = mockMvc.perform(post("/api/v1/tree/mkdir").header("Authorization", auth())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"parentId\":\"" + parent + "\",\"name\":\"e2e-dir\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").value("dir:" + backendId + ":e2e-dir"))
+                .andReturn();
+        String dirId = json(created).path("data").path("id").asText();
+
+        mockMvc.perform(get("/api/v1/tree/dir?parent=" + parent).header("Authorization", auth()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[?(@.label == 'e2e-dir')]").exists());
+
+        var copied = mockMvc.perform(post("/api/v1/tree/copy").header("Authorization", auth())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"sourceId\":\"" + dirId + "\",\"targetId\":\"" + parent + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.label").value("e2e-dir-副本"))
+                .andReturn();
+        String copyId = json(copied).path("data").path("id").asText();
+
+        mockMvc.perform(post("/api/v1/tree/delete").header("Authorization", auth())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"id\":\"" + dirId + "\"}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/tree/delete").header("Authorization", auth())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"id\":\"" + copyId + "\"}"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/v1/tree/dir?parent=" + parent).header("Authorization", auth()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[?(@.label == 'e2e-dir')]").doesNotExist());
+    }
+
+    @Test
+    @Order(5)
+    void storageConfigValidationRejectsMissingFields() throws Exception {
+        mockMvc.perform(post("/api/v1/storage/backends").header("Authorization", auth())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"缺 url\",\"protocol\":\"webdav\",\"rootPath\":\"/\",\"config\":{\"authType\":\"basic\"}}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("CA-COM-002"));
+
+        mockMvc.perform(post("/api/v1/storage/backends").header("Authorization", auth())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"缺 share\",\"protocol\":\"smb\",\"rootPath\":\"x\",\"config\":{\"host\":\"127.0.0.1\"}}"))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(post("/api/v1/storage/backends").header("Authorization", auth())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"缺 bucket\",\"protocol\":\"s3\",\"rootPath\":\"x\",\"config\":{\"endpoint\":\"http://127.0.0.1:1\"}}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @Order(6)
+    void unreachableProtocolDegradesToOffline() throws Exception {
+        var created = mockMvc.perform(post("/api/v1/storage/backends").header("Authorization", auth())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"不可达 SMB\",\"protocol\":\"smb\",\"rootPath\":\"photo\"," +
+                                "\"config\":{\"host\":\"127.0.0.1\",\"port\":\"1\",\"share\":\"photo\",\"timeoutMs\":\"1000\"}}"))
+                .andExpect(status().isCreated())
+                .andReturn();
+        long id = json(created).path("data").path("id").asLong();
+        assertThat(json(created).path("data").path("status").asText()).isEqualTo("OFFLINE");
+        assertThat(json(created).path("data").path("lastError").asText()).isNotBlank();
+        mockMvc.perform(delete("/api/v1/storage/backends/" + id).header("Authorization", auth()))
+                .andExpect(status().isOk());
+    }
+
+    @AfterAll
+    void cleanup() throws Exception {
+        if (libraryId != null) {
+            mockMvc.perform(delete("/api/v1/libraries/" + libraryId).header("Authorization", auth()));
+        }
+        if (backendId != null) {
+            mockMvc.perform(delete("/api/v1/storage/backends/" + backendId).header("Authorization", auth()));
+        }
+        if (tempDir != null && Files.exists(tempDir)) {
+            try (var walk = Files.walk(tempDir)) {
+                walk.sorted(java.util.Comparator.reverseOrder()).forEach(path -> {
+                    try {
+                        Files.deleteIfExists(path);
+                    } catch (Exception ignored) {
+                    }
+                });
+            }
+        }
+    }
+
+    private void waitScan(long taskId) throws Exception {
+        long deadline = System.currentTimeMillis() + 20_000;
+        while (System.currentTimeMillis() < deadline) {
+            var result = mockMvc.perform(get("/api/v1/tasks?size=50").header("Authorization", auth()))
+                    .andExpect(status().isOk()).andReturn();
+            for (JsonNode item : json(result).path("data").path("items")) {
+                if (item.path("id").asLong() == taskId) {
+                    String status = item.path("status").asText();
+                    if (!"QUEUED".equals(status) && !"RUNNING".equals(status)) {
+                        assertThat(status).isEqualTo("SUCCEEDED");
+                        return;
+                    }
+                }
+            }
+            Thread.sleep(300);
+        }
+        throw new IllegalStateException("扫描任务超时：" + taskId);
+    }
+}
