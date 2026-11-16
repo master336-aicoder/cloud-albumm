@@ -81,6 +81,15 @@ export interface QuotaInfo {
   usedBytes: number
 }
 
+export interface MountedBackend {
+  backendId: number
+  name: string
+  protocol: string
+  rootPath: string
+  includeSubdir: boolean
+  enabled: boolean
+}
+
 export interface Library {
   id: number
   name: string
@@ -93,6 +102,7 @@ export interface Library {
   coverUrl?: string
   timezone: string
   dedupMode?: string
+  backends?: MountedBackend[]
 }
 
 export interface TimelineItem {

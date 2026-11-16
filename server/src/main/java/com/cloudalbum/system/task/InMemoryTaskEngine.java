@@ -114,6 +114,12 @@ public class InMemoryTaskEngine implements TaskSubmitter, ApplicationRunner {
         return new TaskRef(task.getId(), task.getStatus().name());
     }
 
+    @Override
+    public boolean hasActiveTask(Long libraryId, TaskType type) {
+        return !taskRepository.findByLibraryIdAndTypeAndStatusIn(libraryId, type,
+                List.of(TaskStatus.QUEUED, TaskStatus.RUNNING, TaskStatus.RESUMABLE)).isEmpty();
+    }
+
     @Transactional
     public TaskEntity cancel(Long taskId) {
         TaskEntity task = taskRepository.findById(taskId)

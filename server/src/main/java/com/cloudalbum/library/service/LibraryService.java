@@ -44,6 +44,10 @@ public class LibraryService {
     private final ApplicationEventPublisher events;
     private final LibraryAccessGuard accessGuard;
 
+    /** 任务终态之外的活跃状态；命中这些状态时库才应保持 SCANNING。 */
+    private static final java.util.Set<String> ACTIVE_TASK_STATUSES =
+            java.util.Set.of("QUEUED", "RUNNING", "RESUMABLE");
+
     public List<LibraryDto> list() {
         return libraryRepository.findAllByOrderByIdAsc().stream().map(this::toDto).toList();
     }
@@ -157,6 +161,11 @@ public class LibraryService {
         if (library.getAssetCount() >= 50_000) {
             throw new BizException(ErrorCode.LIB_009);
         }
+        TaskSubmitter submitter = taskSubmitterProvider.getObject();
+        if (library.getScanState() == ScanState.SCANNING && !submitter.hasActiveTask(libraryId, TaskType.SCAN)) {
+            // 陈旧 SCANNING（任务已结束或丢失）：先自校准，避免库永久卡在扫描中
+            library.setScanState(ScanState.IDLE);
+        }
         if (library.getScanState() == ScanState.SCANNING) {
             throw new BizException(ErrorCode.SYS_003, "该媒体库正在扫描");
         }
@@ -168,8 +177,16 @@ public class LibraryService {
                 ? "scan:" + libraryId + ":" + scanMode + ":"
                 + DateTimeFormatter.ofPattern("yyyyMMddHH").format(java.time.LocalDateTime.now())
                 : idempotencyKey;
-        TaskSubmitter.TaskRef ref = taskSubmitterProvider.getObject().submit(TaskSpec.of(TaskType.SCAN, libraryId, null,
+        TaskSubmitter.TaskRef ref = submitter.submit(TaskSpec.of(TaskType.SCAN, libraryId, null,
                 Map.of("mode", scanMode), key, actorId));
+        if (!ACTIVE_TASK_STATUSES.contains(ref.status())) {
+            // 幂等键命中已结束的任务：按任务终态校准库状态，避免库停在 SCANNING
+            library.setScanState("FAILED".equals(ref.status()) ? ScanState.ERROR : ScanState.IDLE);
+            if (library.getLastScanAt() == null) {
+                library.setLastScanAt(Instant.now());
+            }
+            libraryRepository.save(library);
+        }
         events.publishEvent(AuditEvent.of(actorId, "LIBRARY_SCAN", "LIBRARY", libraryId));
         return ref;
     }
@@ -198,7 +215,21 @@ public class LibraryService {
                 : "/api/v1/assets/" + library.getCoverAssetId() + "/thumb?size=s";
         return new LibraryDto(library.getId(), library.getName(), library.getOwnerId(), library.getDescription(),
                 library.getAssetCount(), library.getTotalBytes(), library.getScanState().name(),
-                library.getLastScanAt(), cover, library.getTimezone(), library.getDedupMode());
+                library.getLastScanAt(), cover, library.getTimezone(), library.getDedupMode(),
+                mountDtos(library.getId()));
+    }
+
+    /** 挂载的存储后端与挂载目录；后端已被删除时跳过，避免单个脏挂载拖垮列表。 */
+    private List<LibraryDto.MountedBackend> mountDtos(Long libraryId) {
+        return libraryBackendRepository.findByLibraryId(libraryId).stream().map(mount -> {
+            try {
+                var backend = backendService.getEntity(mount.getBackendId());
+                return new LibraryDto.MountedBackend(backend.getId(), backend.getName(), backend.getProtocol(),
+                        backend.getRootPath(), mount.isIncludeSubdir(), mount.isEnabled());
+            } catch (RuntimeException e) {
+                return null;
+            }
+        }).filter(java.util.Objects::nonNull).toList();
     }
 
     private LibraryBackend mountInternal(Long libraryId, Long backendId, boolean includeSubdir) {

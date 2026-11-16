@@ -219,6 +219,33 @@ class TreeAssetApiTest {
                 .andExpect(status().isOk());
     }
 
+    @Test
+    @Order(7)
+    void libraryExposesMountPathAndScanIdempotencyKeepsStateConsistent() throws Exception {
+        mockMvc.perform(get("/api/v1/libraries/" + libraryId).header("Authorization", auth()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.backends[0].backendId").value(backendId))
+                .andExpect(jsonPath("$.data.backends[0].protocol").value("local"))
+                .andExpect(jsonPath("$.data.backends[0].rootPath").value(tempDir.toString()));
+
+        var first = mockMvc.perform(post("/api/v1/libraries/" + libraryId + ":scan")
+                        .header("Authorization", auth()))
+                .andExpect(status().isAccepted())
+                .andReturn();
+        waitScan(json(first).path("data").path("taskId").asLong());
+
+        // 同一小时默认幂等键：命中已结束任务，库状态必须与任务终态一致（IDLE），不能停留在 SCANNING
+        var again = mockMvc.perform(post("/api/v1/libraries/" + libraryId + ":scan")
+                        .header("Authorization", auth()))
+                .andExpect(status().isAccepted())
+                .andReturn();
+        assertThat(json(again).path("data").path("status").asText()).isEqualTo("SUCCEEDED");
+
+        mockMvc.perform(get("/api/v1/libraries/" + libraryId).header("Authorization", auth()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.scanState").value("IDLE"));
+    }
+
     @AfterAll
     void cleanup() throws Exception {
         if (libraryId != null) {

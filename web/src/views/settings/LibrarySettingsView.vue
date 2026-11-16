@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Refresh, Setting, FolderOpened, Delete } from '@element-plus/icons-vue'
@@ -43,6 +43,33 @@ const statsLoading = ref(false)
 
 const writableBackends = computed(() => backends.value.filter((item) => !item.readOnly))
 
+let scanTimer: number | undefined
+
+/** 库处于 SCANNING 时轮询刷新，任务结束即自动回到 IDLE，保持与任务中心一致。 */
+function syncScanPolling(): void {
+  const scanning = () => library.libraries.some((item) => item.scanState === 'SCANNING')
+  if (scanning() && scanTimer === undefined) {
+    scanTimer = window.setInterval(async () => {
+      try {
+        await library.load()
+      } catch {
+        // 轮询失败保留定时器，下次继续
+      }
+      if (!scanning()) stopScanPolling()
+    }, 3000)
+  }
+  if (!scanning()) stopScanPolling()
+}
+
+function stopScanPolling(): void {
+  if (scanTimer !== undefined) {
+    window.clearInterval(scanTimer)
+    scanTimer = undefined
+  }
+}
+
+onBeforeUnmount(stopScanPolling)
+
 function scanStateType(state: string): 'success' | 'warning' | 'info' | 'danger' | 'primary' {
   if (state === 'READY' || state === 'IDLE') return 'success'
   if (state === 'RUNNING') return 'primary'
@@ -55,6 +82,7 @@ async function load(): Promise<void> {
   try {
     await library.load()
     backends.value = await storageApi.list()
+    syncScanPolling()
   } catch (error) {
     ElMessage.error(errorMessage(error, '加载媒体库失败'))
   } finally {
@@ -237,6 +265,23 @@ onMounted(load)
             <div class="ca-muted small">{{ formatBytes(row.totalBytes) }}</div>
           </template>
         </el-table-column>
+        <el-table-column label="挂载目录" min-width="220">
+          <template #default="{ row }">
+            <div v-if="row.backends?.length" class="mount-list">
+              <div
+                v-for="mount in row.backends"
+                :key="mount.backendId"
+                class="mount-row"
+                :title="`${mount.name}（${mount.protocol}） · ${mount.rootPath || '/'}`"
+              >
+                <el-tag size="small" :type="mount.enabled ? 'info' : 'danger'">{{ mount.protocol }}</el-tag>
+                <span class="mount-path">{{ mount.rootPath || '/' }}</span>
+                <el-tag v-if="!mount.enabled" size="small" type="danger">停用</el-tag>
+              </div>
+            </div>
+            <span v-else class="ca-muted small">未挂载</span>
+          </template>
+        </el-table-column>
         <el-table-column label="扫描状态" width="120">
           <template #default="{ row }">
             <el-tag :type="scanStateType(row.scanState)" size="small">{{ row.scanState }}</el-tag>
@@ -275,6 +320,16 @@ onMounted(load)
       <el-form label-width="96px" label-position="left">
         <el-form-item label="名称" required>
           <el-input v-model="form.name" maxlength="64" />
+        </el-form-item>
+        <el-form-item label="挂载目录">
+          <div v-if="editing?.backends?.length" class="mount-list">
+            <div v-for="mount in (editing?.backends ?? [])" :key="mount.backendId" class="mount-row">
+              <el-tag size="small" :type="mount.enabled ? 'info' : 'danger'">{{ mount.protocol }}</el-tag>
+              <span class="mount-path" :title="mount.rootPath">{{ mount.name }} · {{ mount.rootPath || '/' }}</span>
+              <el-tag v-if="!mount.enabled" size="small" type="danger">已停用</el-tag>
+            </div>
+          </div>
+          <span v-else class="ca-muted">{{ editing ? '未挂载，可在列表点击“挂载”选择存储后端' : '创建后可在列表挂载存储后端' }}</span>
         </el-form-item>
         <el-form-item label="描述">
           <el-input v-model="form.description" type="textarea" :rows="2" maxlength="512" />
@@ -348,6 +403,25 @@ onMounted(load)
   text-overflow: ellipsis;
   white-space: nowrap;
   max-width: 240px;
+}
+.mount-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.mount-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.mount-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 220px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
 }
 .small {
   font-size: 11px;
