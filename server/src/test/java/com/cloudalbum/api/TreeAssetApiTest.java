@@ -246,6 +246,72 @@ class TreeAssetApiTest {
                 .andExpect(jsonPath("$.data.scanState").value("IDLE"));
     }
 
+    @Test
+    @Order(8)
+    void duplicateResolveMovesCopiesToTrash() throws Exception {
+        var keeper = new com.cloudalbum.library.domain.Asset();
+        keeper.setLibraryId(libraryId);
+        keeper.setBackendId(backendId);
+        keeper.setStorageKey("dup/keeper.png");
+        keeper.setFileName("keeper.png");
+        keeper.setMime("image/png");
+        keeper.setSizeBytes(100);
+        keeper.setContentHash("dup-hash-e2e");
+        keeper.setPhash(0L);
+        keeper.setStatus(com.cloudalbum.library.domain.AssetStatus.ACTIVE);
+        keeper.setPrimary(true);
+        keeper = assetRepository.save(keeper);
+
+        var copy = new com.cloudalbum.library.domain.Asset();
+        copy.setLibraryId(libraryId);
+        copy.setBackendId(backendId);
+        copy.setStorageKey("dup/copy.png");
+        copy.setFileName("copy.png");
+        copy.setMime("image/png");
+        copy.setSizeBytes(100);
+        copy.setContentHash("dup-hash-e2e");
+        copy.setPhash(0L);
+        copy.setStatus(com.cloudalbum.library.domain.AssetStatus.ACTIVE);
+        copy.setPrimary(false);
+        copy = assetRepository.save(copy);
+
+        var groups = mockMvc.perform(get("/api/v1/duplicates?libraryId=" + libraryId)
+                        .header("Authorization", auth()))
+                .andExpect(status().isOk())
+                .andReturn();
+        boolean found = false;
+        for (JsonNode group : json(groups).path("data")) {
+            if (group.path("keeper").path("id").asLong() == keeper.getId()) {
+                found = group.path("copies").size() == 1
+                        && group.path("copies").get(0).path("id").asLong() == copy.getId()
+                        && "IDENTICAL".equals(group.path("reason").asText());
+            }
+        }
+        assertThat(found).isTrue();
+
+        mockMvc.perform(post("/api/v1/duplicates:resolve")
+                        .header("Authorization", auth())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"assetIds\":[" + copy.getId() + "]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.deleted").value(1))
+                .andExpect(jsonPath("$.data.skipped").value(0))
+                .andExpect(jsonPath("$.data.reclaimBytes").value(100));
+        assertThat(assetRepository.findById(copy.getId()).orElseThrow().getStatus())
+                .isEqualTo(com.cloudalbum.library.domain.AssetStatus.DELETED);
+        assertThat(assetRepository.findById(keeper.getId()).orElseThrow().getStatus())
+                .isEqualTo(com.cloudalbum.library.domain.AssetStatus.ACTIVE);
+
+        // 幂等：重复提交同一副本只计入 skipped，不重复删除
+        mockMvc.perform(post("/api/v1/duplicates:resolve")
+                        .header("Authorization", auth())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"assetIds\":[" + copy.getId() + "]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.deleted").value(0))
+                .andExpect(jsonPath("$.data.skipped").value(1));
+    }
+
     @AfterAll
     void cleanup() throws Exception {
         if (libraryId != null) {

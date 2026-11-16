@@ -110,6 +110,12 @@ const router = createRouter({
           meta: { title: '分享管理', perms: ['CREATE_SHARE'] }
         },
         {
+          path: 'duplicates',
+          name: 'duplicates',
+          component: () => import('@/views/duplicates/DuplicatesView.vue'),
+          meta: { title: '重复照片' }
+        },
+        {
           path: 'trash',
           name: 'trash',
           component: () => import('@/views/library/TrashView.vue'),

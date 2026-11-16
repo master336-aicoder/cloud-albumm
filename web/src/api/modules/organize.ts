@@ -133,6 +133,14 @@ export const duplicateApi = {
       silent: true
     })
     return toArray(data)
+  },
+
+  /** 一键确认删除副本（软删，进入回收站）。 */
+  resolve(assetIds: number[]): Promise<{ deleted: number; skipped: number; reclaimBytes: number }> {
+    return request.post<{ deleted: number; skipped: number; reclaimBytes: number }>(
+      '/duplicates:resolve',
+      { assetIds }
+    )
   }
 }
 

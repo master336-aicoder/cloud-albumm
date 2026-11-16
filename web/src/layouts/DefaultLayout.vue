@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import {
   Collection,
   Connection,
+  CopyDocument,
   DataLine,
   Expand,
   Files,
@@ -137,6 +138,10 @@ function submitSearch(value: string): void {
             <el-menu-item index="/shares">
               <el-icon><Share /></el-icon>
               <template #title>分享</template>
+            </el-menu-item>
+            <el-menu-item index="/duplicates">
+              <el-icon><CopyDocument /></el-icon>
+              <template #title>重复照片</template>
             </el-menu-item>
             <el-sub-menu index="settings">
               <template #title>

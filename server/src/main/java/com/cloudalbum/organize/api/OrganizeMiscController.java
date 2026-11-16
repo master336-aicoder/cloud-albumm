@@ -31,6 +31,12 @@ public class OrganizeMiscController {
         return ApiResponse.ok(duplicateService.suggest(libraryId));
     }
 
+    @PostMapping("/duplicates:resolve")
+    public ApiResponse<OrgDtos.DuplicateResolveResult> resolveDuplicates(@AuthenticationPrincipal CurrentUser user,
+                                                                         @Valid @RequestBody OrgDtos.DuplicateResolveRequest request) {
+        return ApiResponse.ok(duplicateService.resolve(request.assetIds(), user.id()));
+    }
+
     @GetMapping("/saved-searches")
     public ApiResponse<List<OrgDtos.SavedSearchItem>> savedSearches(@AuthenticationPrincipal CurrentUser user) {
         return ApiResponse.ok(savedSearchService.list(user.id()));

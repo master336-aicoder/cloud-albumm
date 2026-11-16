@@ -73,6 +73,13 @@ public final class OrgDtos {
                                  long reclaimBytes, Integer distance) {
     }
 
+    /** 一键确认：只传入要删除的副本 ID（keeper 由前端保留）。 */
+    public record DuplicateResolveRequest(@jakarta.validation.constraints.NotEmpty List<Long> assetIds) {
+    }
+
+    public record DuplicateResolveResult(int deleted, int skipped, long reclaimBytes) {
+    }
+
     public record SavedSearchItem(Long id, String name, Map<String, Object> query, Instant createdAt) {
     }
 

@@ -1,10 +1,14 @@
 package com.cloudalbum.organize.service;
 
+import com.cloudalbum.common.event.AuditEvent;
+import com.cloudalbum.common.exception.BizException;
 import com.cloudalbum.library.domain.Asset;
 import com.cloudalbum.library.domain.AssetStatus;
 import com.cloudalbum.library.repository.AssetRepository;
+import com.cloudalbum.library.service.AssetService;
 import com.cloudalbum.organize.api.OrgDtos;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -12,12 +16,17 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/** 去重建议：只建议不执行（ORG-R11）。哈希分组 + phash 汉明距离 ≤ 6。 */
+/**
+ * 去重建议（ORG-R11）：只建议不自动执行。
+ * 哈希分组识别完全相同文件；dHash(pHash) 汉明距离 ≤ 6 识别相似照片。
+ */
 @Service
 @RequiredArgsConstructor
 public class DuplicateService {
 
     private final AssetRepository assetRepository;
+    private final AssetService assetService;
+    private final ApplicationEventPublisher events;
 
     public List<OrgDtos.DuplicateGroup> suggest(Long libraryId) {
         List<Asset> assets = libraryId == null
@@ -64,6 +73,37 @@ public class DuplicateService {
             }
         }
         return groups;
+    }
+
+    /**
+     * 一键确认删除副本：逐条独立事务（{@link AssetService#softDelete}），走回收站。
+     * 重复/不存在/无权限的 ID 计入 skipped，不影响其余条目。
+     */
+    public OrgDtos.DuplicateResolveResult resolve(List<Long> assetIds, Long actorId) {
+        int deleted = 0;
+        int skipped = 0;
+        long reclaim = 0;
+        for (Long id : assetIds) {
+            if (id == null) {
+                skipped++;
+                continue;
+            }
+            Asset asset = assetRepository.findById(id).orElse(null);
+            if (asset == null || asset.getStatus() == AssetStatus.DELETED) {
+                skipped++;
+                continue;
+            }
+            long size = asset.getSizeBytes();
+            try {
+                assetService.softDelete(id, actorId);
+                deleted++;
+                reclaim += size;
+            } catch (BizException e) {
+                skipped++;
+            }
+        }
+        events.publishEvent(AuditEvent.of(actorId, "DUPLICATE_RESOLVE", "DUPLICATE", null));
+        return new OrgDtos.DuplicateResolveResult(deleted, skipped, reclaim);
     }
 
     private OrgDtos.DuplicateAsset toAsset(Asset asset) {
