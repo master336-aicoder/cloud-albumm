@@ -7,6 +7,7 @@ import type { TreeNode, TreeSource } from './types'
 import TreeView from './TreeView.vue'
 import { treeApi, type TreeSource as ApiTreeSource } from '@/api/modules/tree'
 import { albumApi, tagApi } from '@/api/modules/organize'
+import { assetApi } from '@/api/modules/library'
 import { useLibraryStore } from '@/stores/library'
 import { contractHint, errorMessage, isContractPending } from '@/utils/error'
 
@@ -30,7 +31,13 @@ const selectedIds = ref<string[]>([])
 const multiSelect = ref(false)
 const menu = ref<{ node: TreeNode; x: number; y: number } | null>(null)
 const treeRef = ref<InstanceType<typeof TreeView> | null>(null)
+const hideEmpty = ref(false)
+const dirFirst = ref(false)
+const recent = ref<Array<{ id: string; label: string; type: TreeSource }>>([])
+const undo = ref<{ label: string; run: () => Promise<void> } | null>(null)
+const batchBusy = ref(false)
 let searchTimer: ReturnType<typeof setTimeout> | null = null
+let undoTimer: ReturnType<typeof setTimeout> | null = null
 
 const sources: Array<{ value: TreeSource; label: string }> = [
   { value: 'library', label: '媒体库' },
@@ -44,14 +51,37 @@ const sources: Array<{ value: TreeSource; label: string }> = [
 const persistKey = computed(() => `${source.value}:${library.currentId ?? 'all'}`)
 
 const filteredRoots = computed(() => {
+  const ordered = orderNodes(roots.value)
   const q = keyword.value.trim().toLowerCase()
-  if (!q) return roots.value
+  if (!q) return ordered
   const filterNodes = (nodes: TreeNode[]): TreeNode[] =>
     nodes
       .map((node) => ({ ...node, children: node.children ? filterNodes(node.children) : undefined }))
       .filter((node) => node.label.toLowerCase().includes(q) || (node.children?.length ?? 0) > 0)
-  return filterNodes(roots.value)
+  return filterNodes(ordered)
 })
+
+function orderNodes(nodes: TreeNode[]): TreeNode[] {
+  // 仅排序/过滤当前层，保留节点对象引用（懒加载会回写 children，复制对象会导致展开结果丢失）
+  return nodes
+    .filter((node) => !hideEmpty.value || node.type === 'dir' || node.type === 'storage'
+      || node.type === 'library' || Boolean(node.hasChildren) || (node.count ?? 0) > 0)
+    .slice()
+    .sort((a, b) => {
+      if (dirFirst.value) {
+        const rank = (n: TreeNode) => (n.type === 'dir' || n.type === 'storage' || n.type === 'library' ? 0 : 1)
+        const diff = rank(a) - rank(b)
+        if (diff !== 0) return diff
+      }
+      return a.label.localeCompare(b.label, 'zh-CN')
+    })
+}
+
+function selectedNodes(): TreeNode[] {
+  return selectedIds.value
+    .map((id) => findNode(roots.value, id))
+    .filter((node): node is TreeNode => node !== null)
+}
 
 function apiSourceFor(value: TreeSource): ApiTreeSource {
   return value === 'storage' ? 'dir' : value
@@ -187,7 +217,37 @@ watch(keyword, () => {
 function select(node: TreeNode): void {
   selectedId.value = node.id
   selectedIds.value = [node.id]
+  remember(node)
   emit('select', node)
+}
+
+function remember(node: TreeNode): void {
+  const entry = { id: node.id, label: node.label, type: node.type as TreeSource }
+  recent.value = [entry, ...recent.value.filter((item) => item.id !== node.id)].slice(0, 5)
+  try {
+    localStorage.setItem('tree:recent', JSON.stringify(recent.value))
+  } catch {
+    // 忽略存储失败
+  }
+}
+
+function setUndo(label: string, run: () => Promise<void>): void {
+  undo.value = { label, run }
+  if (undoTimer) clearTimeout(undoTimer)
+  undoTimer = setTimeout(() => (undo.value = null), 10_000)
+}
+
+async function runUndo(): Promise<void> {
+  const action = undo.value
+  if (!action) return
+  undo.value = null
+  try {
+    await action.run()
+    ElMessage.success('已撤销')
+    await loadRoots()
+  } catch (error) {
+    ElMessage.error(errorMessage(error, '撤销失败'))
+  }
 }
 
 function onSelectionChange(ids: string[]): void {
@@ -203,11 +263,36 @@ async function switchSource(value: TreeSource): Promise<void> {
   await loadRoots()
 }
 
-function onMove(payload: { sourceId: string; targetId: string }): void {
+function onMove(payload: { sourceId: string; targetId: string; copy?: boolean }): void {
+  const sourceNode = findNode(roots.value, payload.sourceId)
+  if (payload.copy) {
+    if (!payload.sourceId.startsWith('dir:')) {
+      ElMessage.info('仅目录节点支持复制')
+      return
+    }
+    void treeApi
+      .copy({ sourceId: payload.sourceId, targetId: payload.targetId })
+      .then((node) => {
+        ElMessage.success('已复制目录')
+        setUndo('已复制', async () => {
+          await treeApi.remove(node.id)
+        })
+        void loadRoots()
+      })
+      .catch((error) => {
+        if (isContractPending(error)) ElMessage.warning(contractHint(error, '§7.8 API-TRE-05') ?? '')
+        else ElMessage.error(errorMessage(error, '复制失败'))
+      })
+    return
+  }
+  const oldParent = sourceNode?.parentId ?? undefined
   void treeApi
-    .move(payload)
-    .then(() => {
+    .move({ sourceId: payload.sourceId, targetId: payload.targetId })
+    .then((result) => {
       ElMessage.success('已移动')
+      setUndo('已移动', async () => {
+        await treeApi.move({ sourceId: result.node.id, targetId: oldParent })
+      })
       void loadRoots()
     })
     .catch((error) => {
@@ -246,8 +331,26 @@ function closeMenu(): void {
 
 async function createChild(node: TreeNode): Promise<void> {
   closeMenu()
+  if (node.type === 'dir') {
+    try {
+      const result = await ElMessageBox.prompt('目录名', '新建子目录', {
+        confirmButtonText: '创建',
+        cancelButtonText: '取消',
+        inputPattern: /\S+/,
+        inputErrorMessage: '目录名不能为空'
+      })
+      await treeApi.mkdir(node.id, result.value.trim())
+      ElMessage.success('已创建目录，扫描后才会出现在资产库')
+      await expand(node)
+      await loadRoots()
+    } catch (error) {
+      if (error === 'cancel' || error === 'close') return
+      ElMessage.error(errorMessage(error, '创建目录失败'))
+    }
+    return
+  }
   if (node.type !== 'album' && node.type !== 'tag') {
-    ElMessage.info('目录新建暂未开放，可使用存储浏览页创建')
+    ElMessage.info('该节点类型不支持新建子节点')
     return
   }
   try {
@@ -271,8 +374,40 @@ async function createChild(node: TreeNode): Promise<void> {
   }
 }
 
+async function copyNode(node: TreeNode): Promise<void> {
+  closeMenu()
+  if (node.type !== 'dir') {
+    ElMessage.info('仅目录节点支持复制')
+    return
+  }
+  try {
+    const copied = await treeApi.copy({ sourceId: node.id, targetId: node.parentId ?? node.id })
+    ElMessage.success('已复制目录')
+    setUndo('已复制', async () => {
+      await treeApi.remove(copied.id)
+    })
+    await loadRoots()
+  } catch (error) {
+    ElMessage.error(errorMessage(error, '复制失败'))
+  }
+}
+
 async function removeNode(node: TreeNode): Promise<void> {
   closeMenu()
+  if (node.type === 'dir') {
+    try {
+      await ElMessageBox.confirm(`确认递归删除「${node.label}」及其全部内容？该操作不可恢复。`, '删除目录', {
+        type: 'warning'
+      })
+      await treeApi.remove(node.id)
+      ElMessage.success('已删除目录与索引')
+      await loadRoots()
+    } catch (error) {
+      if (error === 'cancel' || error === 'close') return
+      ElMessage.error(errorMessage(error, '删除目录失败'))
+    }
+    return
+  }
   if (node.type !== 'album' && node.type !== 'tag') {
     ElMessage.info('该节点类型暂不支持删除')
     return
@@ -287,6 +422,70 @@ async function removeNode(node: TreeNode): Promise<void> {
   } catch (error) {
     if (error === 'cancel' || error === 'close') return
     ElMessage.error(errorMessage(error, '删除失败'))
+  }
+}
+
+async function collectAssetIds(nodes: TreeNode[]): Promise<number[]> {
+  const ids = new Set<number>()
+  for (const node of nodes) {
+    const id = Number(node.id.split(':')[1])
+    let page: { items: Array<{ id: number }> } | null = null
+    if (node.type === 'album') page = await assetApi.list({ albumId: id, size: 500 })
+    else if (node.type === 'tag') page = await assetApi.list({ tagId: id, size: 500 })
+    else if (node.type === 'person') page = await assetApi.list({ personId: id, size: 500 })
+    else if (node.type === 'library') page = await assetApi.list({ libraryId: id, size: 500 })
+    else if (node.type === 'dir') {
+      const path = '/' + (node.id.split(':')[2] ?? '').replace(/^\/+/, '')
+      page = await assetApi.list({ libraryId: currentLibraryId(), path, size: 500 })
+    }
+    for (const item of page?.items ?? []) {
+      ids.add(item.id)
+    }
+  }
+  return [...ids]
+}
+
+async function batchAction(kind: 'FAVORITE' | 'DELETE' | 'ADD_TO_ALBUM' | 'ADD_TAG'): Promise<void> {
+  const nodes = selectedNodes()
+  if (!nodes.length) {
+    ElMessage.info('请先选择节点')
+    return
+  }
+  batchBusy.value = true
+  try {
+    const assetIds = await collectAssetIds(nodes)
+    if (!assetIds.length) {
+      ElMessage.info('选中节点下没有资产')
+      return
+    }
+    if (kind === 'DELETE') {
+      await ElMessageBox.confirm(`确认将 ${assetIds.length} 个资产移入回收站？`, '批量删除', { type: 'warning' })
+      await assetApi.batch({ action: 'DELETE', assetIds })
+    } else if (kind === 'FAVORITE') {
+      await assetApi.batch({ action: 'FAVORITE', assetIds })
+    } else if (kind === 'ADD_TO_ALBUM') {
+      const result = await ElMessageBox.prompt('目标相册名称（不存在将创建）', '加入相册', {
+        inputPattern: /\S+/, inputErrorMessage: '名称不能为空'
+      })
+      const albums = await albumApi.list({ libraryId: currentLibraryId(), size: 500 })
+      let album = albums.items.find((item) => item.name === result.value.trim())
+      if (!album) album = await albumApi.create({ name: result.value.trim(), libraryId: currentLibraryId() })
+      await assetApi.batch({ action: 'ADD_TO_ALBUM', assetIds, albumId: album.id })
+    } else if (kind === 'ADD_TAG') {
+      const result = await ElMessageBox.prompt('标签名称（不存在将创建）', '批量打标', {
+        inputPattern: /\S+/, inputErrorMessage: '名称不能为空'
+      })
+      const tags = await tagApi.list({ libraryId: currentLibraryId() })
+      let tag = tags.find((item) => item.name === result.value.trim())
+      if (!tag) tag = await tagApi.create({ name: result.value.trim(), libraryId: currentLibraryId() })
+      await assetApi.batch({ action: 'ADD_TAG', assetIds, tagIds: [tag.id] })
+    }
+    ElMessage.success(`已处理 ${assetIds.length} 个资产`)
+  } catch (error) {
+    if (error === 'cancel' || error === 'close') return
+    ElMessage.error(errorMessage(error, '批量操作失败'))
+  } finally {
+    batchBusy.value = false
   }
 }
 
@@ -316,8 +515,8 @@ function exportTree(nodes?: TreeNode[]): void {
   ElMessage.success('已导出当前树 JSON')
 }
 
-async function restoreDeepLink(): Promise<void> {
-  const id = typeof route.query.node === 'string' ? route.query.node : ''
+async function restoreDeepLink(idArg?: string): Promise<void> {
+  const id = idArg ?? (typeof route.query.node === 'string' ? route.query.node : '')
   if (!id) return
   const type = id.split(':')[0]
   const allowed: TreeSource[] = ['library', 'dir', 'album', 'tag', 'person', 'storage']
@@ -354,7 +553,23 @@ function onGlobalKey(event: KeyboardEvent): void {
   if (event.key === 'Escape' && menu.value) closeMenu()
 }
 
+async function gotoRecent(entry: { id: string; label: string; type: TreeSource }): Promise<void> {
+  if (source.value !== entry.type) {
+    source.value = entry.type
+    selectedId.value = undefined
+    selectedIds.value = []
+    await loadRoots()
+  }
+  await restoreDeepLink(entry.id)
+}
+
 onMounted(async () => {
+  try {
+    const raw = localStorage.getItem('tree:recent')
+    if (raw) recent.value = JSON.parse(raw)
+  } catch {
+    recent.value = []
+  }
   document.addEventListener('click', onGlobalClick)
   document.addEventListener('keydown', onGlobalKey)
   await loadRoots()
@@ -395,9 +610,22 @@ onBeforeUnmount(() => {
     </div>
     <div class="tree-tools">
       <el-checkbox v-model="multiSelect" size="small">多选</el-checkbox>
+      <el-checkbox v-model="hideEmpty" size="small">隐藏空节点</el-checkbox>
+      <el-checkbox v-model="dirFirst" size="small">目录优先</el-checkbox>
       <span v-if="selectedIds.length" class="selection-count">已选 {{ selectedIds.length }} 项</span>
       <div class="spacer" />
+      <el-button v-if="undo" link size="small" type="primary" @click="runUndo">撤销{{ undo.label }}</el-button>
       <el-button link size="small" :icon="Download" @click="exportTree()">导出</el-button>
+    </div>
+    <div v-if="selectedIds.length > 0" class="tree-batch">
+      <el-button size="small" :loading="batchBusy" @click="batchAction('FAVORITE')">收藏</el-button>
+      <el-button size="small" :loading="batchBusy" @click="batchAction('ADD_TO_ALBUM')">加入相册</el-button>
+      <el-button size="small" :loading="batchBusy" @click="batchAction('ADD_TAG')">打标</el-button>
+      <el-button size="small" type="danger" plain :loading="batchBusy" @click="batchAction('DELETE')">删除</el-button>
+    </div>
+    <div v-if="recent.length" class="tree-recent">
+      <span class="recent-label">最近：</span>
+      <button v-for="item in recent" :key="item.id" type="button" class="recent-chip" @click="gotoRecent(item)">{{ item.label }}</button>
     </div>
     <el-alert
       v-if="pending"
@@ -432,8 +660,11 @@ onBeforeUnmount(() => {
       @click.stop
     >
       <button v-if="menu.node.capabilities?.rename" type="button" role="menuitem" @click="renameFromMenu(menu.node)">重命名</button>
+      <button v-if="menu.node.type === 'dir' && menu.node.capabilities?.delete" type="button" role="menuitem" @click="createChild(menu.node)">新建子目录</button>
       <button v-if="menu.node.type === 'album' || menu.node.type === 'tag'" type="button" role="menuitem" @click="createChild(menu.node)">新建子节点</button>
+      <button v-if="menu.node.type === 'dir' && menu.node.capabilities?.delete" type="button" role="menuitem" @click="removeNode(menu.node)">删除目录</button>
       <button v-if="menu.node.type === 'album' || menu.node.type === 'tag'" type="button" role="menuitem" @click="removeNode(menu.node)">删除</button>
+      <button v-if="menu.node.type === 'dir' && menu.node.capabilities?.drag" type="button" role="menuitem" @click="copyNode(menu.node)">复制为副本</button>
       <button type="button" role="menuitem" @click="copyPath(menu.node)">复制路径</button>
       <button type="button" role="menuitem" @click="exportTree([menu.node])">导出该节点</button>
       <button type="button" role="menuitem" @click="exportTree()">导出整棵树</button>
@@ -487,6 +718,31 @@ onBeforeUnmount(() => {
 }
 .tree-pending {
   font-size: 11px;
+}
+.tree-batch {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.tree-recent {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: var(--ca-muted);
+}
+.recent-chip {
+  border: 1px dashed #c7d2fe;
+  background: #f8faff;
+  color: #4f46e5;
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 11px;
+  cursor: pointer;
+}
+.recent-chip:hover {
+  background: #eef2ff;
 }
 .tree-context-menu {
   position: fixed;

@@ -51,4 +51,23 @@ public class TreeController {
                                                    @Valid @RequestBody TreeDtos.MoveRequest request) {
         return ApiResponse.ok(treeService.move(request));
     }
+
+    @PostMapping("/mkdir")
+    @PreAuthorize("hasAnyRole('OWNER','ADMIN','EDITOR')")
+    public ApiResponse<TreeDtos.TreeNode> mkdir(@Valid @RequestBody TreeDtos.MkdirRequest request) {
+        return ApiResponse.ok(treeService.mkdir(request));
+    }
+
+    @PostMapping("/delete")
+    @PreAuthorize("hasAnyRole('OWNER','ADMIN','EDITOR')")
+    public ApiResponse<Void> delete(@Valid @RequestBody TreeDtos.DeleteRequest request) {
+        treeService.delete(request);
+        return ApiResponse.ok();
+    }
+
+    @PostMapping("/copy")
+    @PreAuthorize("hasAnyRole('OWNER','ADMIN','EDITOR')")
+    public ApiResponse<TreeDtos.TreeNode> copy(@Valid @RequestBody TreeDtos.CopyRequest request) {
+        return ApiResponse.ok(treeService.copy(request));
+    }
 }

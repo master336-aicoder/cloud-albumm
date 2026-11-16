@@ -284,6 +284,19 @@ public class S3StorageAdapter implements StorageAdapter {
     }
 
     @Override
+    public void mkdir(String path) {
+        if (readOnly) {
+            throw new StorageException(StorageErrorCode.PROTOCOL_UNSUPPORTED, false, "该后端为只读挂载");
+        }
+        String key = keyOf(RemotePath.normalize(path)) + "/";
+        try {
+            client.putObject(PutObjectRequest.builder().bucket(bucket).key(key).build(), RequestBody.empty());
+        } catch (S3Exception e) {
+            throw map(e);
+        }
+    }
+
+    @Override
     public void move(String from, String to) {
         if (readOnly) {
             throw new StorageException(StorageErrorCode.PROTOCOL_UNSUPPORTED, false, "该后端为只读挂载");

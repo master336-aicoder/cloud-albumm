@@ -30,4 +30,13 @@ public final class TreeDtos {
 
     public record MoveResponse(boolean ok, TreeNode node) {
     }
+
+    public record MkdirRequest(@NotBlank String parentId, @NotBlank String name) {
+    }
+
+    public record DeleteRequest(@NotBlank String id) {
+    }
+
+    public record CopyRequest(@NotBlank String sourceId, @NotBlank String targetId, String newName) {
+    }
 }

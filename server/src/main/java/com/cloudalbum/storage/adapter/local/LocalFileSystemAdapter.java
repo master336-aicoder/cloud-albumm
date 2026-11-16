@@ -177,6 +177,20 @@ public class LocalFileSystemAdapter implements StorageAdapter {
     }
 
     @Override
+    public void mkdir(String path) {
+        requireWritable();
+        Path dir = resolve(path);
+        try {
+            if (Files.exists(dir)) {
+                throw new StorageException(StorageErrorCode.ALREADY_EXISTS, false, "目录已存在");
+            }
+            Files.createDirectories(dir);
+        } catch (IOException e) {
+            throw map(e, dir);
+        }
+    }
+
+    @Override
     public void move(String from, String to) {
         requireWritable();
         Path source = resolve(from);

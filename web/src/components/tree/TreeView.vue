@@ -19,7 +19,7 @@ const props = withDefaults(
 const emit = defineEmits<{
   select: [node: TreeNode]
   expand: [node: TreeNode]
-  move: [payload: { sourceId: string; targetId: string }]
+  move: [payload: { sourceId: string; targetId: string; copy?: boolean }]
   contextmenu: [payload: { node: TreeNode; x: number; y: number }]
   rename: [payload: { node: TreeNode; name: string }]
   selectionChange: [ids: string[]]
@@ -170,12 +170,20 @@ function hasChildren(node: TreeNode): boolean {
 
 function toggle(node: TreeNode): void {
   if (!hasChildren(node)) return
+  // 持久化恢复的 expanded 可能包含尚未加载子节点的节点：必须先加载，否则点击会误折叠
+  if (!node.loaded) {
+    const next = new Set(expanded.value)
+    next.add(node.id)
+    expanded.value = next
+    emit('expand', node)
+    persistState()
+    return
+  }
   const next = new Set(expanded.value)
   if (next.has(node.id)) {
     next.delete(node.id)
   } else {
     next.add(node.id)
-    if (!node.loaded) emit('expand', node)
   }
   expanded.value = next
   persistState()
@@ -215,6 +223,11 @@ function select(node: TreeNode, event?: MouseEvent): void {
   }
   emit('select', node)
   if (hasChildren(node) && !isExpanded(node)) toggle(node)
+}
+
+function onRowClick(node: TreeNode, event: MouseEvent): void {
+  if ((event.target as HTMLElement).closest('.check')) return
+  select(node, event)
 }
 
 function toggleCheck(node: TreeNode): void {
@@ -334,7 +347,7 @@ function onDragStart(event: DragEvent, node: TreeNode): void {
 function onDrop(event: DragEvent, node: TreeNode): void {
   if (!node.capabilities?.drop) return
   const sourceId = event.dataTransfer?.getData('text/plain')
-  if (sourceId && sourceId !== node.id) emit('move', { sourceId, targetId: node.id })
+  if (sourceId && sourceId !== node.id) emit('move', { sourceId, targetId: node.id, copy: event.altKey })
 }
 
 function onContextMenu(event: MouseEvent, node: TreeNode): void {
@@ -396,7 +409,7 @@ function iconOf(node: TreeNode): string {
           :aria-setsize="visible.length"
           :aria-posinset="start + index + 1"
           :draggable="Boolean(row.node.capabilities?.drag)"
-          @click="select(row.node, $event)"
+          @click="onRowClick(row.node, $event)"
           @dblclick.stop="startRename(row.node)"
           @contextmenu="onContextMenu($event, row.node)"
           @dragstart="onDragStart($event, row.node)"

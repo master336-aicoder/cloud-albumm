@@ -25,6 +25,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -114,6 +116,125 @@ public class TreeService {
             }
         }
         return new TreeDtos.TreeSearch(matches);
+    }
+
+    @Transactional
+    public TreeDtos.TreeNode mkdir(TreeDtos.MkdirRequest request) {
+        String parent = request.parentId();
+        if (parent == null || !parent.startsWith("dir:")) {
+            throw new BizException(ErrorCode.TRE_001, "仅支持在目录节点下创建");
+        }
+        String[] parts = parent.split(":", 3);
+        if (parts.length < 3) {
+            throw new BizException(ErrorCode.TRE_002);
+        }
+        Long backendId = Long.parseLong(parts[1]);
+        String parentPath = relativeDir(parts[2]);
+        String name = request.name() == null ? "" : request.name().trim();
+        if (name.isEmpty() || name.contains("/") || name.contains("\\") || "..".equals(name)) {
+            throw new BizException(ErrorCode.TRE_002, "目录名非法");
+        }
+        String path = parentPath.isEmpty() ? name : parentPath + "/" + name;
+        StorageBackend backend = backendRepository.findById(backendId)
+                .orElseThrow(() -> new BizException(ErrorCode.TRE_002));
+        StorageAdapter adapter = adapterFactory.get(backend);
+        if (!adapter.capabilities().canWrite()) {
+            throw new BizException(ErrorCode.TRE_004, "该存储为只读挂载");
+        }
+        adapter.mkdir(path);
+        return dirNode(backendId, path, name, adapter);
+    }
+
+    @Transactional
+    public void delete(TreeDtos.DeleteRequest request) {
+        String id = request.id();
+        if (id == null || !id.startsWith("dir:")) {
+            throw new BizException(ErrorCode.TRE_001, "目录删除接口仅处理目录节点");
+        }
+        String[] parts = id.split(":", 3);
+        Long backendId = Long.parseLong(parts[1]);
+        String path = relativeDir(parts[2]);
+        if (path.isEmpty()) {
+            throw new BizException(ErrorCode.TRE_002, "不能删除存储根目录");
+        }
+        StorageBackend backend = backendRepository.findById(backendId)
+                .orElseThrow(() -> new BizException(ErrorCode.TRE_002));
+        StorageAdapter adapter = adapterFactory.get(backend);
+        deleteRecursive(adapter, path);
+        entityManager.createNativeQuery("delete from asset where backend_id = :bid "
+                        + "and (storage_key = :path or storage_key like :prefix)")
+                .setParameter("bid", backendId)
+                .setParameter("path", path)
+                .setParameter("prefix", path + "/%")
+                .executeUpdate();
+    }
+
+    @Transactional
+    public TreeDtos.TreeNode copy(TreeDtos.CopyRequest request) {
+        String source = request.sourceId();
+        if (source == null || !source.startsWith("dir:")) {
+            throw new BizException(ErrorCode.TRE_001, "复制接口仅支持目录节点");
+        }
+        String[] src = source.split(":", 3);
+        Long backendId = Long.parseLong(src[1]);
+        String oldPath = relativeDir(src[2]);
+        if (oldPath.isEmpty()) {
+            throw new BizException(ErrorCode.TRE_002, "不能复制存储根目录");
+        }
+        String[] target = request.targetId().split(":", 3);
+        if (target.length < 3 || !target[1].equals(String.valueOf(backendId))) {
+            throw new BizException(ErrorCode.TRE_003, "不支持跨存储复制");
+        }
+        String targetDir = relativeDir(target[2]);
+        if (targetDir.equals(oldPath) || targetDir.startsWith(oldPath + "/")) {
+            throw new BizException(ErrorCode.TRE_003, "目标不能是自身或后代");
+        }
+        String name = request.newName() == null || request.newName().isBlank()
+                ? oldPath.substring(oldPath.lastIndexOf('/') + 1) + "-副本" : request.newName().trim();
+        String newPath = (targetDir.isEmpty() ? "" : targetDir + "/") + name;
+        if (newPath.equals(oldPath)) {
+            throw new BizException(ErrorCode.TRE_006);
+        }
+        StorageBackend backend = backendRepository.findById(backendId)
+                .orElseThrow(() -> new BizException(ErrorCode.TRE_002));
+        StorageAdapter adapter = adapterFactory.get(backend);
+        if (!adapter.capabilities().canWrite()) {
+            throw new BizException(ErrorCode.TRE_004, "该存储为只读挂载");
+        }
+        if (exists(adapter, newPath)) {
+            throw new BizException(ErrorCode.TRE_006);
+        }
+        copyRecursive(adapter, oldPath, newPath);
+        return dirNode(backendId, newPath, name, adapter);
+    }
+
+    private void deleteRecursive(StorageAdapter adapter, String path) {
+        List<StorageEntry> entries = adapter.list(path, ListOptions.firstPage());
+        for (StorageEntry entry : entries) {
+            if (entry.directory()) {
+                deleteRecursive(adapter, entry.path());
+            } else {
+                adapter.delete(entry.path());
+            }
+        }
+        adapter.delete(path);
+    }
+
+    private void copyRecursive(StorageAdapter adapter, String from, String to) {
+        StorageEntry source = adapter.stat(from);
+        if (!source.directory()) {
+            try (InputStream in = adapter.openRead(from, null);
+                 OutputStream out = adapter.openWrite(to, com.cloudalbum.storage.spi.WriteMode.CREATE)) {
+                in.transferTo(out);
+            } catch (java.io.IOException e) {
+                throw new BizException(ErrorCode.STO_002, "复制失败：" + e.getMessage());
+            }
+            return;
+        }
+        adapter.mkdir(to);
+        for (StorageEntry entry : adapter.list(from, ListOptions.firstPage())) {
+            copyRecursive(adapter, entry.path(), to + "/" + entry.name());
+        }
     }
 
     @Transactional
@@ -275,7 +396,7 @@ public class TreeService {
         return new TreeDtos.TreeNode("album:" + album.getId(),
                 album.getParentId() == null ? null : "album:" + album.getParentId(),
                 "album", album.getName(), hasChildren, album.getAssetCount(), List.of(),
-                caps(true, true, true));
+                caps(true, true, true, true));
     }
 
     private List<TreeDtos.TreeNode> tagNodes(String parent) {
@@ -292,7 +413,7 @@ public class TreeService {
         boolean hasChildren = !tagRepository.findByParentId(tag.getId()).isEmpty();
         return new TreeDtos.TreeNode("tag:" + tag.getId(),
                 tag.getParentId() == null ? null : "tag:" + tag.getParentId(),
-                "tag", tag.getName(), hasChildren, null, List.of(), caps(true, true, true));
+                "tag", tag.getName(), hasChildren, null, List.of(), caps(true, true, true, true));
     }
 
     private List<TreeDtos.TreeNode> personNodes() {
@@ -340,7 +461,7 @@ public class TreeService {
         boolean writable = adapter.capabilities().canWrite();
         return new TreeDtos.TreeNode("dir:" + backendId + ":" + path,
                 "dir:" + backendId + ":" + parentOf(path), "dir", label, true, count, List.of(),
-                caps(writable, writable, writable, false));
+                caps(writable, writable, writable, writable));
     }
 
     private List<TreeDtos.TreeNode> dirPath(String[] parts) {

@@ -24,6 +24,11 @@ public interface StorageAdapter extends AutoCloseable {
 
     void delete(String path) throws StorageException;
 
+    /** 创建目录（对象存储为 0 字节占位 key）。默认不支持，由支持写入的适配器覆盖。 */
+    default void mkdir(String path) throws StorageException {
+        throw new StorageException(StorageErrorCode.PROTOCOL_UNSUPPORTED, false, "该协议不支持创建目录");
+    }
+
     void move(String from, String to) throws StorageException;
 
     String describe(String path);

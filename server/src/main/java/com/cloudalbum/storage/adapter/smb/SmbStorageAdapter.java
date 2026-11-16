@@ -264,6 +264,22 @@ public class SmbStorageAdapter implements StorageAdapter {
     }
 
     @Override
+    public void mkdir(String path) {
+        if (readOnly) {
+            throw new StorageException(StorageErrorCode.PROTOCOL_UNSUPPORTED, false, "该后端为只读挂载");
+        }
+        try {
+            SmbFile dir = dir(RemotePath.normalize(path));
+            if (dir.exists()) {
+                throw new StorageException(StorageErrorCode.ALREADY_EXISTS, false, "目录已存在");
+            }
+            dir.mkdir();
+        } catch (IOException e) {
+            throw map(e);
+        }
+    }
+
+    @Override
     public void move(String from, String to) {
         if (readOnly) {
             throw new StorageException(StorageErrorCode.PROTOCOL_UNSUPPORTED, false, "该后端为只读挂载");

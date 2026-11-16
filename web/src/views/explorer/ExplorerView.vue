@@ -22,6 +22,7 @@ const library = useLibraryStore()
 const assets = useAssetStore()
 
 const current = ref<{ node: TreeNode; source: TreeSource } | null>(null)
+const treeOpen = ref(false)
 const items = ref<TimelineItem[]>([])
 const loading = ref(false)
 const pending = ref(false)
@@ -274,12 +275,13 @@ onMounted(restore)
     </div>
 
     <div class="explorer-layout">
-      <aside class="ca-card tree-panel">
+      <aside class="ca-card tree-panel" :class="{ open: treeOpen }">
         <div class="panel-title">导航</div>
         <TreePanel @select="onTreeSelect" />
       </aside>
 
       <section class="ca-card content-panel">
+        <el-button class="tree-toggle" size="small" @click="treeOpen = !treeOpen">{{ treeOpen ? '收起导航' : '导航树' }}</el-button>
         <nav v-if="current && crumbs.length" class="breadcrumb" aria-label="面包屑">
           <button
             v-for="(crumb, index) in crumbs"
@@ -413,12 +415,32 @@ onMounted(restore)
   padding: 18px 0 12px;
   color: var(--ca-muted);
 }
+.tree-toggle {
+  display: none;
+  margin-bottom: 8px;
+}
 @media (max-width: 900px) {
   .explorer-layout {
     grid-template-columns: 1fr;
   }
+  .tree-toggle {
+    display: inline-flex;
+  }
   .tree-panel {
-    position: static;
+    position: fixed;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: min(320px, 86vw);
+    z-index: 2500;
+    overflow-y: auto;
+    border-radius: 0 12px 12px 0;
+    transform: translateX(-105%);
+    transition: transform 0.2s ease;
+    box-shadow: 0 18px 40px rgba(15, 23, 42, 0.25);
+  }
+  .tree-panel.open {
+    transform: translateX(0);
   }
 }
 </style>

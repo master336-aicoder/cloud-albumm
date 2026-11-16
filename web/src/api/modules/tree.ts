@@ -25,5 +25,14 @@ export const treeApi = {
   },
   move(payload: { sourceId: string; targetId?: string; newName?: string }): Promise<{ ok: boolean; node: TreeNode }> {
     return request.post<{ ok: boolean; node: TreeNode }>('/tree/move', payload, { silent: true })
+  },
+  mkdir(parentId: string, name: string): Promise<TreeNode> {
+    return request.post<TreeNode>('/tree/mkdir', { parentId, name }, { silent: true })
+  },
+  remove(id: string): Promise<void> {
+    return request.post<void>('/tree/delete', { id }, { silent: true })
+  },
+  copy(payload: { sourceId: string; targetId: string; newName?: string }): Promise<TreeNode> {
+    return request.post<TreeNode>('/tree/copy', payload, { silent: true })
   }
 }

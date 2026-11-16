@@ -217,6 +217,22 @@ public class SftpStorageAdapter implements StorageAdapter {
     }
 
     @Override
+    public void mkdir(String path) {
+        if (readOnly) {
+            throw new StorageException(StorageErrorCode.PROTOCOL_UNSUPPORTED, false, "该后端为只读挂载");
+        }
+        String remote = RemotePath.absolute(basePath, path);
+        synchronized (this) {
+            try {
+                connect();
+                mkdirs(remote);
+            } catch (SftpException e) {
+                throw map(e);
+            }
+        }
+    }
+
+    @Override
     public void move(String from, String to) {
         if (readOnly) {
             throw new StorageException(StorageErrorCode.PROTOCOL_UNSUPPORTED, false, "该后端为只读挂载");

@@ -350,6 +350,28 @@ public class WebDavStorageAdapter implements StorageAdapter {
     }
 
     @Override
+    public void mkdir(String path) {
+        if (readOnly) {
+            throw new StorageException(StorageErrorCode.PROTOCOL_UNSUPPORTED, false, "该后端为只读挂载");
+        }
+        String url = urlOf(RemotePath.normalize(path));
+        HttpUriRequestBase request = new HttpUriRequestBase("MKCOL", URI.create(url + "/"));
+        decorate(request);
+        try (CloseableHttpResponse response = client.execute(request)) {
+            int status = response.getCode();
+            EntityUtils.consumeQuietly(response.getEntity());
+            if (status == 405) {
+                throw new StorageException(StorageErrorCode.ALREADY_EXISTS, false, "目录已存在");
+            }
+            if (status >= 300) {
+                throw statusError(status, "创建目录失败");
+            }
+        } catch (IOException e) {
+            throw map(e);
+        }
+    }
+
+    @Override
     public void move(String from, String to) {
         if (readOnly) {
             throw new StorageException(StorageErrorCode.PROTOCOL_UNSUPPORTED, false, "该后端为只读挂载");
