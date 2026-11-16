@@ -3,6 +3,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import maplibregl from 'maplibre-gl'
 import type { GeoJSONSource } from 'maplibre-gl'
+import { layers as basemapLayers, namedFlavor } from '@protomaps/basemaps'
+import { Protocol } from 'pmtiles'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Delete, Location, Refresh } from '@element-plus/icons-vue'
@@ -41,12 +43,23 @@ const CHINA_GEOJSON = '/geo/china.json'
 const mapEl = ref<HTMLElement | null>(null)
 let map: maplibregl.Map | null = null
 let moveTimer: number | undefined
+let pmtilesProtocol: Protocol | null = null
 const mapBbox = ref<number[]>([...CHINA_BBOX])
 const mapZoom = ref(3)
+
+/** 注册 pmtiles:// 协议：矢量包按 Range 读取原始 .pmtiles，无需后端逐瓦片解压。 */
+function registerPmtiles(): void {
+  if (pmtilesProtocol) return
+  pmtilesProtocol = new Protocol()
+  maplibregl.addProtocol('pmtiles', pmtilesProtocol.tile)
+}
 
 const rasterPack = computed(() =>
   packs.value.find((pack) => pack.installed && [2, 3, 4, 5].includes(pack.tileType ?? 0))
 )
+const vectorPack = computed(() => packs.value.find((pack) => pack.installed && pack.tileType === 1))
+/** 默认底图：优先本地栅格包，其次矢量包，最后内置中国国界。 */
+const activePack = computed(() => rasterPack.value ?? vectorPack.value)
 
 const total = computed(() => clusters.value.reduce((sum, cluster) => sum + cluster.count, 0))
 const maxCount = computed(() =>
@@ -120,14 +133,30 @@ function destroyMap(): void {
 function initMap(): void {
   if (!mapEl.value) return
   destroyMap()
-  const pack = rasterPack.value
+  const pack = activePack.value
   const bbox = pack?.bbox && pack.bbox.length === 4 ? pack.bbox : [...CHINA_BBOX]
   mapBbox.value = [...bbox]
-  mapZoom.value = pack ? Math.min(pack.minZoom ?? 2, pack.maxZoom ?? 6) : 3
+  const initialZoom = pack ? Math.min(Math.max(3, pack.minZoom ?? 0), pack.maxZoom ?? 6) : 3
+  mapZoom.value = initialZoom
 
   const sources: Record<string, unknown> = {}
   const layers: Record<string, unknown>[] = []
-  if (pack) {
+  if (pack && pack.tileType === 1) {
+    // PMTiles 矢量包：pmtiles 协议 + Protomaps 基础样式（过滤 symbol 层，避免依赖在线字体）
+    registerPmtiles()
+    sources.protomaps = {
+      type: 'vector',
+      url: `pmtiles://${window.location.origin}/api/v1/map/packs/${pack.name}.pmtiles`,
+      minzoom: pack.minZoom ?? 0,
+      maxzoom: pack.maxZoom ?? 8
+    }
+    const flavor = namedFlavor('light')
+    for (const layer of basemapLayers('protomaps', flavor)) {
+      if (layer.type !== 'symbol') {
+        layers.push(layer as unknown as Record<string, unknown>)
+      }
+    }
+  } else if (pack) {
     sources.base = {
       type: 'raster',
       tiles: [withToken(`/api/v1/map/tiles/${pack.name}/{z}/{x}/{y}.png`)],
@@ -160,7 +189,7 @@ function initMap(): void {
     container: mapEl.value,
     style: { version: 8, sources: sources as never, layers: layers as never },
     center,
-    zoom: mapZoom.value,
+    zoom: initialZoom,
     renderWorldCopies: false,
     maxZoom: pack ? (pack.maxZoom ?? 6) : 8,
     attributionControl: false
@@ -316,14 +345,14 @@ onBeforeUnmount(destroyMap)
       <div>
         <h2 class="ca-page-title">地图</h2>
         <p class="ca-page-subtitle">
-          按 GPS 网格聚合（geohash） · 默认内置中国底图，安装 PMTiles 瓦片包后切换为离线地图
+          按 GPS 网格聚合（geohash） · 默认加载本地 PMTiles 瓦片包（data/maps），未安装时使用内置中国国界
         </p>
       </div>
       <div class="spacer" />
       <el-select v-model="libraryId" placeholder="选择媒体库" style="width: 170px" @change="load">
         <el-option v-for="item in library.libraries" :key="item.id" :label="item.name" :value="item.id" />
       </el-select>
-      <div v-if="!rasterPack" class="zoom">
+      <div v-if="!activePack" class="zoom">
         <span class="ca-muted small">缩放 {{ zoom }}</span>
         <el-slider v-model="zoom" :min="3" :max="8" :step="1" style="width: 140px" @change="applyZoom" />
       </div>
@@ -352,13 +381,13 @@ onBeforeUnmount(destroyMap)
       description="可点击右上角“地点索引”重新解析 EXIF GPS；底图仍可正常浏览。"
     />
     <el-alert
-      v-if="!rasterPack"
+      v-if="!activePack"
       class="offline-hint"
       type="info"
       :closable="false"
       show-icon
       title="内置中国底图（离线国界）"
-      description="未安装 PMTiles 瓦片包；点击右上角“瓦片包”可在线安装或上传本地 .pmtiles，安装后自动切换。"
+      description="当前使用内置中国国界示意底图；安装 PMTiles 瓦片包（栅格或矢量）后自动切换为本地瓦片底图。"
     />
     <el-alert
       v-else
@@ -366,15 +395,15 @@ onBeforeUnmount(destroyMap)
       type="success"
       :closable="false"
       show-icon
-      :title="`底图：${rasterPack.name}（z${rasterPack.minZoom}-${rasterPack.maxZoom}）`"
-      :description="rasterPack.attribution || '© OpenStreetMap contributors'"
+      :title="`底图：${activePack?.name}（z${activePack?.minZoom}-${activePack?.maxZoom}）`"
+      :description="activePack?.attribution || '© OpenStreetMap contributors'"
     />
 
     <div class="map-layout">
       <section class="ca-card map-card" v-loading="loading">
         <div ref="mapEl" class="maplibre"></div>
         <div class="map-legend ca-muted small">
-          {{ rasterPack ? '点击圆点查看地点资产 · 移动/缩放自动重新聚合' : '内置中国底图 · 圆点大小 = 该网格内资产数量 · 点击查看地点资产' }}
+          {{ activePack ? '点击圆点查看地点资产 · 移动/缩放自动重新聚合' : '内置中国底图 · 圆点大小 = 该网格内资产数量 · 点击查看地点资产' }}
         </div>
       </section>
 

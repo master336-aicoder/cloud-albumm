@@ -88,16 +88,21 @@ public final class PMTilesReader {
                 return null;
             }
             for (int depth = 0; depth < 3 && entry.runLength() == 0; depth++) {
-                entries = readDirectory(channel, entry.offset(), entry.length(), header.internalCompression());
+                // leaf directory 的 offset 相对于 leaf 区起点，而非 tile 数据区
+                entries = readDirectory(channel, header.leafOffset() + entry.offset(), entry.length(),
+                        header.internalCompression());
                 entry = find(entries, tileId);
                 if (entry == null) {
                     return null;
                 }
             }
-            if (entry.runLength() == 0) {
+            if (entry.runLength() == 0 || entry.length() == 0) {
                 return null;
             }
             byte[] raw = readRange(channel, header.tileDataOffset() + entry.offset(), entry.length());
+            if (raw.length == 0) {
+                return null;
+            }
             byte[] data = switch (header.tileCompression()) {
                 case 1 -> raw;
                 case 2 -> gunzip(raw);

@@ -110,6 +110,54 @@ public class GeoController {
                 .body(tile.data());
     }
 
+    /** PMTiles 原文件（Range）：前端 pmtiles 协议按字节区间读取，无需整包下载。 */
+    @GetMapping("/map/packs/{name}.pmtiles")
+    public ResponseEntity<byte[]> packFile(
+            @PathVariable String name,
+            @org.springframework.web.bind.annotation.RequestHeader(
+                    value = org.springframework.http.HttpHeaders.RANGE, required = false) String range)
+            throws java.io.IOException {
+        java.nio.file.Path path = mapPackService.path(name);
+        if (!java.nio.file.Files.isReadable(path)) {
+            return ResponseEntity.notFound().build();
+        }
+        long size = java.nio.file.Files.size(path);
+        long start = 0;
+        long end = size - 1;
+        if (range != null && range.startsWith("bytes=")) {
+            String[] parts = range.substring(6).split(",")[0].split("-", -1);
+            if (!parts[0].isBlank()) {
+                start = Long.parseLong(parts[0].trim());
+            }
+            if (parts.length > 1 && !parts[1].isBlank()) {
+                end = Long.parseLong(parts[1].trim());
+            }
+        }
+        end = Math.min(end, size - 1);
+        if (start < 0 || start > end) {
+            return ResponseEntity.status(416).build();
+        }
+        long length = Math.min(end - start + 1, 32L * 1024 * 1024);
+        byte[] data = new byte[(int) length];
+        try (var channel = java.nio.channels.FileChannel.open(path, java.nio.file.StandardOpenOption.READ)) {
+            java.nio.ByteBuffer buffer = java.nio.ByteBuffer.wrap(data);
+            long position = start;
+            while (buffer.hasRemaining()) {
+                int read = channel.read(buffer, position);
+                if (read < 0) {
+                    break;
+                }
+                position += read;
+            }
+        }
+        var headers = new org.springframework.http.HttpHeaders();
+        headers.set(org.springframework.http.HttpHeaders.ACCEPT_RANGES, "bytes");
+        headers.set(org.springframework.http.HttpHeaders.CONTENT_RANGE,
+                "bytes " + start + "-" + (start + length - 1) + "/" + size);
+        headers.setContentType(org.springframework.http.MediaType.APPLICATION_OCTET_STREAM);
+        return new ResponseEntity<>(data, headers, org.springframework.http.HttpStatus.PARTIAL_CONTENT);
+    }
+
     /** 重解析库内 EXIF GPS（本地离线任务）。 */
     @PostMapping("/ai:geo-index")
     @PreAuthorize("hasAnyRole('OWNER','ADMIN','EDITOR')")

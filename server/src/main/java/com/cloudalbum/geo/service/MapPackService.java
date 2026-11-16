@@ -48,6 +48,14 @@ public class MapPackService {
         return dir;
     }
 
+    /** 包文件路径（包名白名单校验，防止路径穿越）。 */
+    public Path path(String name) {
+        if (name == null || !NAME.matcher(name).matches()) {
+            return dir().resolve("__invalid__.pmtiles");
+        }
+        return dir().resolve(name + ".pmtiles");
+    }
+
     public List<GeoDtos.MapPack> list() {
         Path dir = dir();
         if (!Files.isDirectory(dir)) {

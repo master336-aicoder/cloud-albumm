@@ -83,6 +83,7 @@ public class SecurityConfig {
                 "/api/v1/client/refresh",
                 "/api/v1/client/capabilities",
                 "/api/v1/s/**",
+                "/api/v1/map/packs/*.pmtiles",
                 "/s/**",
                 "/actuator/health/**",
                 "/actuator/info",

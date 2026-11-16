@@ -11,12 +11,14 @@
   },
   "dependencies": {
     "@element-plus/icons-vue": "^2.3.1",
+    "@protomaps/basemaps": "^5.7.2",
     "@tauri-apps/api": "^2.12.4",
     "axios": "^1.7.4",
     "dayjs": "^1.11.13",
     "element-plus": "^2.8.1",
     "maplibre-gl": "^4.7.1",
     "pinia": "^2.2.2",
+    "pmtiles": "^4.5.0",
     "qrcode": "^1.5.4",
     "vue": "^3.4.38",
     "vue-router": "^4.4.3"
