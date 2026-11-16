@@ -87,6 +87,7 @@ async function load(): Promise<void> {
       description: data.description ?? '',
       takenAt: data.takenAt ?? ''
     }
+    await ensureViewerList(data.libraryId, data.id)
     prefetchNeighbors()
     void loadComments()
   } catch (error) {
@@ -94,6 +95,20 @@ async function load(): Promise<void> {
     errorText.value = errorMessage(error, '资产不可用')
   } finally {
     loading.value = false
+  }
+}
+
+async function ensureViewerList(libraryId: number | undefined, id: number): Promise<void> {
+  // 直接访问/刷新查看器时内存中的 viewerItems 为空，补全当前库资产列表以支持上一张/下一张
+  if (list.value.length && currentIndex.value >= 0) return
+  if (!libraryId) return
+  try {
+    const page = await assetApi.list({ libraryId, size: 200, sort: 'taken_desc' })
+    if (page.items.length) {
+      assets.setViewer(page.items, id)
+    }
+  } catch {
+    // 补全失败时保持单图模式，按钮将显示为禁用
   }
 }
 
@@ -432,10 +447,10 @@ watch(currentIndex, () => activeThumbVisible())
           </el-button>
         </div>
 
-        <button v-if="canPrev" type="button" class="nav-arrow left" aria-label="上一张" @click.stop="prev">
+        <button type="button" class="nav-arrow left" :disabled="!canPrev" aria-label="上一张" @click.stop="prev">
           <el-icon><ArrowLeft /></el-icon>
         </button>
-        <button v-if="canNext" type="button" class="nav-arrow right" aria-label="下一张" @click.stop="next">
+        <button type="button" class="nav-arrow right" :disabled="!canNext" aria-label="下一张" @click.stop="next">
           <el-icon><ArrowRight /></el-icon>
         </button>
       </section>
@@ -670,12 +685,17 @@ watch(currentIndex, () => activeThumbVisible())
   display: grid;
   place-items: center;
   font-size: 20px;
-  opacity: 0;
+  opacity: 0.55;
   transition: opacity 0.16s ease;
 }
 .canvas:hover .nav-arrow,
 .nav-arrow:focus-visible {
   opacity: 1;
+}
+.nav-arrow:disabled {
+  opacity: 0.2;
+  cursor: default;
+  pointer-events: none;
 }
 .nav-arrow.left {
   left: 12px;
