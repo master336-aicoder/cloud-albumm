@@ -339,10 +339,13 @@ async function createChild(node: TreeNode): Promise<void> {
         inputPattern: /\S+/,
         inputErrorMessage: '目录名不能为空'
       })
-      await treeApi.mkdir(node.id, result.value.trim())
+      const created = await treeApi.mkdir(node.id, result.value.trim())
       ElMessage.success('已创建目录，扫描后才会出现在资产库')
-      await expand(node)
-      await loadRoots()
+      node.children = [...(node.children ?? []), created]
+      node.hasChildren = true
+      node.loaded = true
+      node.count = (node.count ?? 0) + 1
+      roots.value = [...roots.value]
     } catch (error) {
       if (error === 'cancel' || error === 'close') return
       ElMessage.error(errorMessage(error, '创建目录失败'))
@@ -383,10 +386,15 @@ async function copyNode(node: TreeNode): Promise<void> {
   try {
     const copied = await treeApi.copy({ sourceId: node.id, targetId: node.parentId ?? node.id })
     ElMessage.success('已复制目录')
+    const parent = node.parentId ? findNode(roots.value, node.parentId) : null
+    if (parent) {
+      parent.children = [...(parent.children ?? []), copied]
+      parent.count = (parent.count ?? 0) + 1
+    }
+    roots.value = [...roots.value]
     setUndo('已复制', async () => {
       await treeApi.remove(copied.id)
     })
-    await loadRoots()
   } catch (error) {
     ElMessage.error(errorMessage(error, '复制失败'))
   }
@@ -400,8 +408,8 @@ async function removeNode(node: TreeNode): Promise<void> {
         type: 'warning'
       })
       await treeApi.remove(node.id)
+      removeLocalNode(node)
       ElMessage.success('已删除目录与索引')
-      await loadRoots()
     } catch (error) {
       if (error === 'cancel' || error === 'close') return
       ElMessage.error(errorMessage(error, '删除目录失败'))
@@ -418,7 +426,7 @@ async function removeNode(node: TreeNode): Promise<void> {
     if (node.type === 'album') await albumApi.remove(id)
     else await tagApi.remove(id)
     ElMessage.success('已删除')
-    await loadRoots()
+    removeLocalNode(node)
   } catch (error) {
     if (error === 'cancel' || error === 'close') return
     ElMessage.error(errorMessage(error, '删除失败'))
@@ -489,8 +497,18 @@ async function batchAction(kind: 'FAVORITE' | 'DELETE' | 'ADD_TO_ALBUM' | 'ADD_T
   }
 }
 
-function copyPath(node: TreeNode): void {
-  closeMenu()
+function removeLocalNode(node: TreeNode): void {
+  const parent = node.parentId ? findNode(roots.value, node.parentId) : null
+  if (parent?.children) {
+    parent.children = parent.children.filter((child) => child.id !== node.id)
+  }
+  if (parent) {
+    parent.count = Math.max(0, (parent.count ?? 0) - 1)
+  }
+  roots.value = [...roots.value.filter((item) => item.id !== node.id)]
+}
+
+function copyPath(node: TreeNode): void {  closeMenu()
   const text = node.id.startsWith('dir:')
     ? '/' + (node.id.split(':')[2] ?? '').replace(/^\//, '')
     : node.type === 'album' || node.type === 'tag'

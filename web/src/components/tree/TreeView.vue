@@ -39,7 +39,7 @@ const viewportHeight = ref(props.height)
 const activeIndex = ref(-1)
 const editingId = ref<string | null>(null)
 const editingValue = ref('')
-const selecting = ref(new Set<string>())
+const selectedSet = computed(() => new Set(props.selectedIds ?? []))
 const lastSelectedId = ref<string | null>(null)
 const rowHeight = 34
 const typeBuffer = ref('')
@@ -70,13 +70,6 @@ const topOffset = computed(() => start.value * rowHeight)
 const totalHeight = computed(() => flat.value.length * rowHeight)
 const highlight = computed(() => (props.highlightText ?? '').trim().toLowerCase())
 
-watch(
-  () => props.selectedIds,
-  (ids) => {
-    selecting.value = new Set(ids ?? [])
-  },
-  { immediate: true }
-)
 
 watch(
   () => props.selectedId,
@@ -134,7 +127,6 @@ function restoreState(): void {
     if (!raw) return
     const parsed = JSON.parse(raw) as { expanded?: string[]; selected?: string[]; scrollTop?: number }
     expanded.value = new Set(parsed.expanded ?? [])
-    selecting.value = new Set(parsed.selected ?? [])
     scrollTop.value = parsed.scrollTop ?? 0
     void nextTick(() => {
       if (viewport.value) viewport.value.scrollTop = scrollTop.value
@@ -151,7 +143,7 @@ function persistState(): void {
       `tree:state:${props.persistKey}`,
       JSON.stringify({
         expanded: [...expanded.value],
-        selected: [...selecting.value],
+        selected: [...(props.selectedIds ?? [])],
         scrollTop: scrollTop.value
       })
     )
@@ -192,14 +184,13 @@ function toggle(node: TreeNode): void {
 function select(node: TreeNode, event?: MouseEvent): void {
   const modifiers = event ? event.ctrlKey || event.metaKey || event.shiftKey : false
   if (props.multiSelect || modifiers) {
-    const next = new Set(selecting.value)
+    const next = new Set(selectedSet.value)
     if (event?.shiftKey && lastSelectedId.value) {
       const from = flat.value.findIndex((row) => row.node.id === lastSelectedId.value)
       const to = flat.value.findIndex((row) => row.node.id === node.id)
       if (from >= 0 && to >= 0) {
         const [a, b] = from < to ? [from, to] : [to, from]
         for (let i = a; i <= b; i++) next.add(flat.value[i].node.id)
-        selecting.value = next
         emit('selectionChange', [...next])
         lastSelectedId.value = node.id
         return
@@ -207,18 +198,15 @@ function select(node: TreeNode, event?: MouseEvent): void {
     }
     if (event?.ctrlKey || event?.metaKey) {
       next.has(node.id) ? next.delete(node.id) : next.add(node.id)
-      selecting.value = next
       emit('selectionChange', [...next])
       lastSelectedId.value = node.id
       return
     }
     next.clear()
     next.add(node.id)
-    selecting.value = next
     emit('selectionChange', [...next])
     lastSelectedId.value = node.id
   } else {
-    selecting.value = new Set([node.id])
     emit('selectionChange', [node.id])
   }
   emit('select', node)
@@ -231,9 +219,8 @@ function onRowClick(node: TreeNode, event: MouseEvent): void {
 }
 
 function toggleCheck(node: TreeNode): void {
-  const next = new Set(selecting.value)
+  const next = new Set(selectedSet.value)
   next.has(node.id) ? next.delete(node.id) : next.add(node.id)
-  selecting.value = next
   emit('selectionChange', [...next])
 }
 
@@ -398,7 +385,7 @@ function iconOf(node: TreeNode): string {
           class="tree-row"
           :class="{
             selected: row.node.id === selectedId,
-            checked: selecting.has(row.node.id),
+            checked: selectedSet.has(row.node.id),
             active: start + index === activeIndex
           }"
           :style="{ paddingLeft: `${row.level * 16 + 8}px` }"
@@ -428,7 +415,7 @@ function iconOf(node: TreeNode): string {
             v-if="multiSelect"
             type="checkbox"
             class="check"
-            :checked="selecting.has(row.node.id)"
+            :checked="selectedSet.has(row.node.id)"
             :aria-label="`选择 ${row.node.label}`"
             @click.stop="toggleCheck(row.node)"
           />
