@@ -20,12 +20,12 @@
 | 组织：相册/嵌套/智能相册、层级标签、人物、收藏/评论/点赞、去重建议、保存搜索 | ✅ |
 | 分享：密码/有效期/次数/禁下载/禁原图/水印、访客令牌、访问审计、收集上传 | ✅ |
 | 结构化检索（查询语法 + 相机/地点/标签/人物/时间/评分）、搜索建议 | ✅ |
-| 树形导航（dir/album/tag/person/storage/library）、祖先链、树内搜索、移动/重命名 | ✅ |
+| 树形导航（自研 TreeView，能力模型对齐 jsTree / ADR-013）：dir/album/tag/person/storage/library 六源、祖先链、树内搜索、懒加载、虚拟滚动、多选、右键菜单、内联重命名、深链、拖拽移动 | ✅ |
 | 变更流 `change_log` + `/sync/changes` + `/sync/push` + SSE `/events` | ✅ |
 | 系统：任务引擎、审计过滤、指标、元数据备份导出/恢复、配置白名单 | ✅ |
 | 设备配对与客户端能力协商；AI 分析契约（Noop Provider 占位） | ✅ |
 | Flyway V1 全量表 + V2 种子 + V3 需求校准 + V4 功能面增量（含 saved_search/device_pairing/sync_op） | ✅ |
-| ArchUnit 模块边界、单元测试 + MockMvc 全链路集成测试（25 个） | ✅ |
+| ArchUnit 模块边界、单元测试 + MockMvc 全链路集成测试（32 个） | ✅ |
 | 桌面端（Tauri 2）：远程/单机双模式、设备配对令牌、托盘/自启、监视文件夹、拖拽上传、系统通知、自动更新 | ✅ |
 | Windows 安装包（NSIS/MSI）、sidecar（Jar + jlink 运行时）、桌面构建脚本 | ✅ |
 

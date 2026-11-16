@@ -23,7 +23,7 @@ export const treeApi = {
       silent: true
     })
   },
-  move(payload: { sourceId: string; targetId: string; newName?: string }): Promise<{ ok: boolean; node: TreeNode }> {
+  move(payload: { sourceId: string; targetId?: string; newName?: string }): Promise<{ ok: boolean; node: TreeNode }> {
     return request.post<{ ok: boolean; node: TreeNode }>('/tree/move', payload, { silent: true })
   }
 }

@@ -6,21 +6,30 @@ const props = withDefaults(
   defineProps<{
     nodes: TreeNode[]
     selectedId?: string
+    selectedIds?: string[]
     height?: number
     loading?: boolean
+    highlightText?: string
+    multiSelect?: boolean
+    persistKey?: string
   }>(),
-  { height: 460 }
+  { height: 460, multiSelect: false }
 )
 
 const emit = defineEmits<{
   select: [node: TreeNode]
   expand: [node: TreeNode]
   move: [payload: { sourceId: string; targetId: string }]
+  contextmenu: [payload: { node: TreeNode; x: number; y: number }]
+  rename: [payload: { node: TreeNode; name: string }]
+  selectionChange: [ids: string[]]
+  scroll: [top: number]
 }>()
 
 interface FlatRow {
   node: TreeNode
   level: number
+  parentVisible: boolean
 }
 
 const expanded = ref(new Set<string>())
@@ -28,13 +37,20 @@ const viewport = ref<HTMLElement | null>(null)
 const scrollTop = ref(0)
 const viewportHeight = ref(props.height)
 const activeIndex = ref(-1)
+const editingId = ref<string | null>(null)
+const editingValue = ref('')
+const selecting = ref(new Set<string>())
+const lastSelectedId = ref<string | null>(null)
 const rowHeight = 34
+const typeBuffer = ref('')
+let typeTimer: ReturnType<typeof setTimeout> | null = null
+let scrollTimer: ReturnType<typeof setTimeout> | null = null
 
 const flat = computed<FlatRow[]>(() => {
   const rows: FlatRow[] = []
   const walk = (nodes: TreeNode[], level: number) => {
     for (const node of nodes) {
-      rows.push({ node, level })
+      rows.push({ node, level, parentVisible: true })
       if (expanded.value.has(node.id) && node.children?.length) {
         walk(node.children, level + 1)
       }
@@ -52,6 +68,97 @@ const end = computed(() =>
 const visible = computed(() => flat.value.slice(start.value, end.value))
 const topOffset = computed(() => start.value * rowHeight)
 const totalHeight = computed(() => flat.value.length * rowHeight)
+const highlight = computed(() => (props.highlightText ?? '').trim().toLowerCase())
+
+watch(
+  () => props.selectedIds,
+  (ids) => {
+    selecting.value = new Set(ids ?? [])
+  },
+  { immediate: true }
+)
+
+watch(
+  () => props.selectedId,
+  (id) => {
+    activeIndex.value = flat.value.findIndex((item) => item.node.id === id)
+    if (id) expandAncestors(id)
+    void nextTick(scrollActiveIntoView)
+  }
+)
+
+function findNode(nodes: TreeNode[], id: string): TreeNode | null {
+  for (const node of nodes) {
+    if (node.id === id) return node
+    const found = findNode(node.children ?? [], id)
+    if (found) return found
+  }
+  return null
+}
+
+function expandAncestors(id: string): void {
+  const node = findNode(props.nodes, id)
+  if (!node) return
+  const next = new Set(expanded.value)
+  let parentId = node.parentId
+  let guard = 0
+  while (parentId && guard++ < 64) {
+    next.add(parentId)
+    parentId = findNode(props.nodes, parentId)?.parentId ?? null
+  }
+  if (next.size !== expanded.value.size) {
+    expanded.value = next
+    persistState()
+  }
+}
+
+watch(
+  () => props.nodes,
+  () => {
+    activeIndex.value = -1
+    expanded.value = new Set(expanded.value)
+  },
+  { deep: false }
+)
+
+watch(
+  () => props.persistKey,
+  () => restoreState(),
+  { immediate: true }
+)
+
+function restoreState(): void {
+  if (!props.persistKey || typeof localStorage === 'undefined') return
+  try {
+    const raw = localStorage.getItem(`tree:state:${props.persistKey}`)
+    if (!raw) return
+    const parsed = JSON.parse(raw) as { expanded?: string[]; selected?: string[]; scrollTop?: number }
+    expanded.value = new Set(parsed.expanded ?? [])
+    selecting.value = new Set(parsed.selected ?? [])
+    scrollTop.value = parsed.scrollTop ?? 0
+    void nextTick(() => {
+      if (viewport.value) viewport.value.scrollTop = scrollTop.value
+    })
+  } catch {
+    // 本地状态损坏时忽略
+  }
+}
+
+function persistState(): void {
+  if (!props.persistKey || typeof localStorage === 'undefined') return
+  try {
+    localStorage.setItem(
+      `tree:state:${props.persistKey}`,
+      JSON.stringify({
+        expanded: [...expanded.value],
+        selected: [...selecting.value],
+        scrollTop: scrollTop.value
+      })
+    )
+  } catch {
+    // 存储配额不足时忽略
+  }
+}
 
 function isExpanded(node: TreeNode): boolean {
   return expanded.value.has(node.id)
@@ -71,17 +178,61 @@ function toggle(node: TreeNode): void {
     if (!node.loaded) emit('expand', node)
   }
   expanded.value = next
+  persistState()
 }
 
-function select(node: TreeNode): void {
+function select(node: TreeNode, event?: MouseEvent): void {
+  const modifiers = event ? event.ctrlKey || event.metaKey || event.shiftKey : false
+  if (props.multiSelect || modifiers) {
+    const next = new Set(selecting.value)
+    if (event?.shiftKey && lastSelectedId.value) {
+      const from = flat.value.findIndex((row) => row.node.id === lastSelectedId.value)
+      const to = flat.value.findIndex((row) => row.node.id === node.id)
+      if (from >= 0 && to >= 0) {
+        const [a, b] = from < to ? [from, to] : [to, from]
+        for (let i = a; i <= b; i++) next.add(flat.value[i].node.id)
+        selecting.value = next
+        emit('selectionChange', [...next])
+        lastSelectedId.value = node.id
+        return
+      }
+    }
+    if (event?.ctrlKey || event?.metaKey) {
+      next.has(node.id) ? next.delete(node.id) : next.add(node.id)
+      selecting.value = next
+      emit('selectionChange', [...next])
+      lastSelectedId.value = node.id
+      return
+    }
+    next.clear()
+    next.add(node.id)
+    selecting.value = next
+    emit('selectionChange', [...next])
+    lastSelectedId.value = node.id
+  } else {
+    selecting.value = new Set([node.id])
+    emit('selectionChange', [node.id])
+  }
   emit('select', node)
   if (hasChildren(node) && !isExpanded(node)) toggle(node)
+}
+
+function toggleCheck(node: TreeNode): void {
+  const next = new Set(selecting.value)
+  next.has(node.id) ? next.delete(node.id) : next.add(node.id)
+  selecting.value = next
+  emit('selectionChange', [...next])
 }
 
 function onScroll(): void {
   if (!viewport.value) return
   scrollTop.value = viewport.value.scrollTop
   viewportHeight.value = viewport.value.clientHeight
+  if (scrollTimer) clearTimeout(scrollTimer)
+  scrollTimer = setTimeout(() => {
+    emit('scroll', scrollTop.value)
+    persistState()
+  }, 200)
 }
 
 function scrollActiveIntoView(): void {
@@ -94,6 +245,7 @@ function scrollActiveIntoView(): void {
 }
 
 function onKeydown(event: KeyboardEvent): void {
+  if (editingId.value) return
   if (!flat.value.length) return
   const current = activeIndex.value
   if (event.key === 'ArrowDown') {
@@ -127,9 +279,48 @@ function onKeydown(event: KeyboardEvent): void {
     event.preventDefault()
     const row = flat.value[current]
     if (row) select(row.node)
+  } else if (event.key === 'F2') {
+    event.preventDefault()
+    const row = flat.value[current]
+    if (row && row.node.capabilities?.rename) startRename(row.node)
+  } else if (event.key.length === 1 && /[a-z0-9\u4e00-\u9fa5]/i.test(event.key)) {
+    typeBuffer.value += event.key.toLowerCase()
+    if (typeTimer) clearTimeout(typeTimer)
+    typeTimer = setTimeout(() => (typeBuffer.value = ''), 600)
+    const index = flat.value.findIndex((row) => row.node.label.toLowerCase().startsWith(typeBuffer.value))
+    if (index >= 0) {
+      activeIndex.value = index
+      void nextTick(scrollActiveIntoView)
+    }
   }
   void nextTick(scrollActiveIntoView)
 }
+
+function startRename(node: TreeNode): void {
+  if (!node.capabilities?.rename) return
+  editingId.value = node.id
+  editingValue.value = node.label
+  void nextTick(() => {
+    const input = document.querySelector<HTMLInputElement>('.tree-inline-edit input')
+    input?.focus()
+    input?.select()
+  })
+}
+
+function commitRename(node: TreeNode): void {
+  if (editingId.value !== node.id) return
+  const name = editingValue.value.trim()
+  editingId.value = null
+  if (!name || name === node.label) return
+  emit('rename', { node, name })
+}
+
+function cancelRename(): void {
+  editingId.value = null
+  editingValue.value = ''
+}
+
+defineExpose({ startRename })
 
 function onDragStart(event: DragEvent, node: TreeNode): void {
   if (!node.capabilities?.drag) {
@@ -146,22 +337,31 @@ function onDrop(event: DragEvent, node: TreeNode): void {
   if (sourceId && sourceId !== node.id) emit('move', { sourceId, targetId: node.id })
 }
 
-watch(
-  () => props.selectedId,
-  (id) => {
-    activeIndex.value = flat.value.findIndex((item) => item.node.id === id)
-    void nextTick(scrollActiveIntoView)
-  }
-)
+function onContextMenu(event: MouseEvent, node: TreeNode): void {
+  event.preventDefault()
+  select(node, event)
+  emit('contextmenu', { node, x: event.clientX, y: event.clientY })
+}
 
-watch(
-  () => props.nodes,
-  () => {
-    activeIndex.value = -1
-    expanded.value = new Set(expanded.value)
-  },
-  { deep: false }
-)
+function labelParts(label: string): Array<{ text: string; hit: boolean }> {
+  if (!highlight.value) return [{ text: label, hit: false }]
+  const index = label.toLowerCase().indexOf(highlight.value)
+  if (index < 0) return [{ text: label, hit: false }]
+  return [
+    { text: label.slice(0, index), hit: false },
+    { text: label.slice(index, index + highlight.value.length), hit: true },
+    { text: label.slice(index + highlight.value.length), hit: false }
+  ]
+}
+
+function iconOf(node: TreeNode): string {
+  if (node.type === 'album') return '▣'
+  if (node.type === 'tag') return '#'
+  if (node.type === 'person') return '☺'
+  if (node.type === 'storage') return '◫'
+  if (node.type === 'library') return '▤'
+  return '▸'
+}
 </script>
 
 <template>
@@ -176,6 +376,7 @@ watch(
     @keydown="onKeydown"
   >
     <div v-if="loading" class="tree-loading"><el-skeleton :rows="5" animated /></div>
+    <div v-else-if="!flat.length" class="tree-empty">暂无节点</div>
     <div v-else class="tree-inner" :style="{ height: `${totalHeight}px` }">
       <div :style="{ transform: `translateY(${topOffset}px)` }">
         <div
@@ -184,6 +385,7 @@ watch(
           class="tree-row"
           :class="{
             selected: row.node.id === selectedId,
+            checked: selecting.has(row.node.id),
             active: start + index === activeIndex
           }"
           :style="{ paddingLeft: `${row.level * 16 + 8}px` }"
@@ -191,8 +393,12 @@ watch(
           :aria-level="row.level + 1"
           :aria-expanded="hasChildren(row.node) ? isExpanded(row.node) : undefined"
           :aria-selected="row.node.id === selectedId"
+          :aria-setsize="visible.length"
+          :aria-posinset="start + index + 1"
           :draggable="Boolean(row.node.capabilities?.drag)"
-          @click="select(row.node)"
+          @click="select(row.node, $event)"
+          @dblclick.stop="startRename(row.node)"
+          @contextmenu="onContextMenu($event, row.node)"
           @dragstart="onDragStart($event, row.node)"
           @dragover.prevent
           @drop="onDrop($event, row.node)"
@@ -205,8 +411,31 @@ watch(
             @click.stop="toggle(row.node)"
           >{{ isExpanded(row.node) ? '▾' : '▸' }}</button>
           <span v-else class="caret dot">·</span>
-          <span class="icon" aria-hidden="true">{{ row.node.type === 'album' ? '▣' : row.node.type === 'tag' ? '#' : row.node.type === 'person' ? '☺' : row.node.type === 'storage' ? '◫' : '▤' }}</span>
-          <span class="label">{{ row.node.label }}</span>
+          <input
+            v-if="multiSelect"
+            type="checkbox"
+            class="check"
+            :checked="selecting.has(row.node.id)"
+            :aria-label="`选择 ${row.node.label}`"
+            @click.stop="toggleCheck(row.node)"
+          />
+          <span class="icon" aria-hidden="true">{{ iconOf(row.node) }}</span>
+          <span v-if="editingId === row.node.id" class="tree-inline-edit">
+            <input
+              v-model="editingValue"
+              type="text"
+              @keyup.enter="commitRename(row.node)"
+              @keyup.esc="cancelRename"
+              @blur="commitRename(row.node)"
+              @click.stop
+            />
+          </span>
+          <span v-else class="label">
+            <template v-for="(part, partIndex) in labelParts(row.node.label)" :key="partIndex">
+              <mark v-if="part.hit">{{ part.text }}</mark>
+              <span v-else>{{ part.text }}</span>
+            </template>
+          </span>
           <span v-if="row.node.count != null" class="count">{{ row.node.count }}</span>
           <span v-else-if="hasChildren(row.node)" class="count">…</span>
           <span v-for="badge in row.node.badges ?? []" :key="badge" class="badge" :title="badge">{{ badge[0].toUpperCase() }}</span>
@@ -231,6 +460,12 @@ watch(
 .tree-loading {
   padding: 12px;
 }
+.tree-empty {
+  padding: 28px 12px;
+  text-align: center;
+  color: var(--ca-muted);
+  font-size: 12px;
+}
 .tree-row {
   display: flex;
   align-items: center;
@@ -246,6 +481,9 @@ watch(
 }
 .tree-row:hover {
   background: #f3f4f6;
+}
+.tree-row.checked {
+  background: #f5f7ff;
 }
 .tree-row.selected {
   background: #eef2ff;
@@ -268,6 +506,13 @@ watch(
 .caret.dot {
   text-align: center;
 }
+.check {
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  flex-shrink: 0;
+  accent-color: var(--ca-brand);
+}
 .icon {
   color: #6366f1;
   font-size: 12px;
@@ -280,6 +525,24 @@ watch(
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.label mark {
+  background: #fde68a;
+  color: inherit;
+  border-radius: 2px;
+  padding: 0 1px;
+}
+.tree-inline-edit {
+  flex: 1;
+  min-width: 0;
+}
+.tree-inline-edit input {
+  width: 100%;
+  font-size: 12px;
+  padding: 2px 4px;
+  border: 1px solid var(--ca-brand);
+  border-radius: 4px;
+  outline: none;
 }
 .count {
   font-size: 10px;

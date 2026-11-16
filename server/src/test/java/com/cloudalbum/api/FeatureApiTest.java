@@ -169,6 +169,26 @@ class FeatureApiTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data").isArray());
 
+        // 子相册重命名必须保持父级，搜索必须覆盖子节点
+        var child = mockMvc.perform(post("/api/v1/albums").header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"子相册\",\"libraryId\":1,\"parentId\":" + albumId + "}"))
+                .andExpect(status().isCreated())
+                .andReturn();
+        long childId = json(child).path("data").path("id").asLong();
+
+        mockMvc.perform(post("/api/v1/tree/move").header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"sourceId\":\"album:" + childId + "\",\"newName\":\"子相册改名\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.node.label").value("子相册改名"))
+                .andExpect(jsonPath("$.data.node.parentId").value("album:" + albumId));
+
+        mockMvc.perform(get("/api/v1/tree/search?source=album&q=子相册改名")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.matches[0].node.id").value("album:" + childId));
+
         var share = mockMvc.perform(post("/api/v1/shares").header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"scope\":\"ASSETS\",\"assetIds\":[" + assetId + "],\"ttlDays\":7,"

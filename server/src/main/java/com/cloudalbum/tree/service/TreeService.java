@@ -97,8 +97,8 @@ public class TreeService {
         String keyword = q == null ? "" : q.toLowerCase();
         int max = Math.min(Math.max(limit, 1), 100);
         List<TreeDtos.TreeNode> candidates = switch (source == null ? "" : source) {
-            case "album" -> albumNodes(null);
-            case "tag" -> tagNodes(null);
+            case "album" -> albumRepository.findAll().stream().map(this::albumNode).toList();
+            case "tag" -> tagRepository.findAll().stream().map(this::tagNode).toList();
             case "person" -> personNodes();
             case "library" -> libraryNodes();
             case "storage" -> storageNodes();
@@ -144,7 +144,8 @@ public class TreeService {
         }
         Long backendId = Long.parseLong(src[1]);
         String oldPath = relativeDir(src[2]);
-        String targetDir = "";
+        // 未指定目标父级时仅重命名，保持原父目录不变（避免重命名时移动目录到根）
+        String targetDir = oldPath.contains("/") ? oldPath.substring(0, oldPath.lastIndexOf('/')) : "";
         if (request.targetId() != null) {
             String[] target = request.targetId().split(":", 3);
             if (target.length < 3 || !target[1].equals(String.valueOf(backendId))) {
