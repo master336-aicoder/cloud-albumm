@@ -11,6 +11,8 @@ public interface FaceRepository extends JpaRepository<Face, Long> {
 
     List<Face> findByLibraryIdAndPersonIdIsNullOrderByIdAsc(Long libraryId);
 
+    List<Face> findByLibraryIdOrderByIdAsc(Long libraryId);
+
     List<Face> findByPersonIdOrderByIdAsc(Long personId);
 
     long countByPersonId(Long personId);

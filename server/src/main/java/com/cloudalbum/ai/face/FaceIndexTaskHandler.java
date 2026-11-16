@@ -9,6 +9,7 @@ import com.cloudalbum.library.domain.AssetStatus;
 import com.cloudalbum.library.repository.AssetRepository;
 import com.cloudalbum.organize.domain.Face;
 import com.cloudalbum.organize.repository.FaceRepository;
+import com.cloudalbum.organize.service.PersonService;
 import com.cloudalbum.storage.service.AdapterFactory;
 import com.cloudalbum.storage.service.BackendService;
 import lombok.RequiredArgsConstructor;
@@ -37,6 +38,7 @@ public class FaceIndexTaskHandler implements TaskHandler {
     private final AdapterFactory adapterFactory;
     private final OnnxFaceEngine engine;
     private final MediaInspector mediaInspector;
+    private final PersonService personService;
 
     @Override
     public TaskType type() {
@@ -71,6 +73,7 @@ public class FaceIndexTaskHandler implements TaskHandler {
             }
         }
         context.progress(100, done, assets.size());
+        personService.syncLibrary(libraryId);
         context.log("face index finished: assets=" + done + ", faces=" + detected);
     }
 

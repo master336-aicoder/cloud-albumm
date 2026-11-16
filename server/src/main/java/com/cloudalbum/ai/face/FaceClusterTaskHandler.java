@@ -9,6 +9,7 @@ import com.cloudalbum.organize.domain.Person;
 import com.cloudalbum.organize.repository.FaceFeedbackRepository;
 import com.cloudalbum.organize.repository.FaceRepository;
 import com.cloudalbum.organize.repository.PersonRepository;
+import com.cloudalbum.organize.service.PersonService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -35,6 +36,7 @@ public class FaceClusterTaskHandler implements TaskHandler {
     private final FaceRepository faceRepository;
     private final PersonRepository personRepository;
     private final FaceFeedbackRepository feedbackRepository;
+    private final PersonService personService;
 
     @Override
     public TaskType type() {
@@ -111,6 +113,7 @@ public class FaceClusterTaskHandler implements TaskHandler {
                     .filter(Face::isNeedsReview).count());
             personRepository.save(person);
         }
+        personService.syncLibrary(libraryId);
         context.progress(100, done, pending.size());
         context.log("face cluster finished: pending=" + pending.size() + ", assigned=" + assigned
                 + ", newPerson=" + created + ", threshold=" + threshold);

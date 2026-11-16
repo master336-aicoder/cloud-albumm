@@ -5,7 +5,6 @@ import com.cloudalbum.common.exception.ErrorCode;
 import com.cloudalbum.common.task.TaskSpec;
 import com.cloudalbum.common.task.TaskSubmitter;
 import com.cloudalbum.common.task.TaskType;
-import com.cloudalbum.common.util.FloatVectorCodec;
 import com.cloudalbum.library.domain.Library;
 import com.cloudalbum.library.repository.LibraryRepository;
 import com.cloudalbum.organize.api.OrgDtos;
@@ -15,6 +14,7 @@ import com.cloudalbum.organize.domain.Person;
 import com.cloudalbum.organize.repository.FaceFeedbackRepository;
 import com.cloudalbum.organize.repository.FaceRepository;
 import com.cloudalbum.organize.repository.PersonRepository;
+import com.cloudalbum.organize.service.PersonService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
@@ -38,6 +38,7 @@ public class FaceService {
     private final FaceRepository faceRepository;
     private final PersonRepository personRepository;
     private final FaceFeedbackRepository feedbackRepository;
+    private final PersonService personService;
 
     public FaceDtos.TaskResponse index(Long userId, FaceDtos.FaceIndexRequest request) {
         Library library = requireLibrary(request.libraryId());
@@ -107,8 +108,8 @@ public class FaceService {
             personRepository.delete(created);
             throw new BizException(ErrorCode.COM_002, "未找到属于该人物的人脸");
         }
-        recompute(source);
-        recompute(created);
+        personService.recompute(source);
+        personService.recompute(created);
         FaceFeedback feedback = new FaceFeedback();
         feedback.setLibraryId(source.getLibraryId());
         feedback.setPersonA(source.getId());
@@ -116,9 +117,7 @@ public class FaceService {
         feedback.setKind("CANNOT_LINK");
         feedback.setSource("USER");
         feedbackRepository.save(feedback);
-        return new OrgDtos.PersonItem(created.getId(), created.getName(), created.getLibraryId(),
-                created.getCoverAssetId(), 0, null, created.getFaceCount(), created.isHidden(), created.isExcluded(),
-                created.getNeedsReviewCount());
+        return personService.toItem(created);
     }
 
     @Transactional
@@ -131,41 +130,6 @@ public class FaceService {
             faceRepository.save(face);
         }
         personRepository.delete(person);
-    }
-
-    private void recompute(Person person) {
-        List<Face> faces = faceRepository.findByPersonIdOrderByIdAsc(person.getId());
-        if (faces.isEmpty()) {
-            person.setFaceCount(0);
-            person.setCentroid(null);
-            person.setNeedsReviewCount(0);
-            personRepository.save(person);
-            return;
-        }
-        float[] sum = null;
-        int count = 0;
-        for (Face face : faces) {
-            float[] vector = FloatVectorCodec.decode(face.getEmbedding());
-            if (vector == null) {
-                continue;
-            }
-            if (sum == null) {
-                sum = new float[vector.length];
-            }
-            for (int i = 0; i < vector.length; i++) {
-                sum[i] += vector[i];
-            }
-            count++;
-        }
-        if (sum != null && count > 0) {
-            for (int i = 0; i < sum.length; i++) {
-                sum[i] /= count;
-            }
-            person.setCentroid(FloatVectorCodec.encode(FloatVectorCodec.normalize(sum)));
-        }
-        person.setFaceCount(faces.size());
-        person.setNeedsReviewCount((int) faces.stream().filter(Face::isNeedsReview).count());
-        personRepository.save(person);
     }
 
     private Library requireLibrary(Long libraryId) {

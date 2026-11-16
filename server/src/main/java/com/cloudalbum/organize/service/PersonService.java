@@ -16,7 +16,14 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -79,18 +86,6 @@ public class PersonService {
         if (!source.getLibraryId().equals(target.getLibraryId())) {
             throw new BizException(ErrorCode.COM_002, "人物必须属于同一媒体库");
         }
-        for (PersonAsset link : personAssetRepository.findByPersonId(sourceId)) {
-            boolean exists = personAssetRepository.findByPersonId(targetId).stream()
-                    .anyMatch(l -> l.getAssetId().equals(link.getAssetId()));
-            if (!exists) {
-                PersonAsset moved = new PersonAsset();
-                moved.setPersonId(targetId);
-                moved.setAssetId(link.getAssetId());
-                moved.setConfidence(link.getConfidence());
-                personAssetRepository.save(moved);
-            }
-        }
-        personAssetRepository.deleteByPersonId(sourceId);
         for (Face face : faceRepository.findByPersonIdOrderByIdAsc(sourceId)) {
             face.setPersonId(targetId);
             faceRepository.save(face);
@@ -108,15 +103,56 @@ public class PersonService {
         return personRepository.findById(id).orElseThrow(() -> new BizException(ErrorCode.COM_005, "人物不存在"));
     }
 
+    /**
+     * 重算人物的人脸统计、中心向量，并同步 person_asset 关联与封面。
+     * person_asset 是人脸聚类的派生数据：人脸归属变化后必须重建，否则人物详情（按 person_asset 过滤）为空。
+     */
+    @Transactional
     public void recompute(Person person) {
         List<Face> faces = faceRepository.findByPersonIdOrderByIdAsc(person.getId());
-        if (faces.isEmpty()) {
-            person.setFaceCount(0);
-            person.setCentroid(null);
-            person.setNeedsReviewCount(0);
-            personRepository.save(person);
+        applyStats(person, faces);
+        LinkedHashMap<Long, BigDecimal> byAsset = distinctAssets(faces);
+        personAssetRepository.deleteByPersonId(person.getId());
+        personAssetRepository.flush();
+        if (!byAsset.isEmpty()) {
+            List<PersonAsset> links = new ArrayList<>(byAsset.size());
+            byAsset.forEach((assetId, score) -> links.add(link(person.getId(), assetId, score)));
+            personAssetRepository.saveAll(links);
+        }
+        applyCover(person, byAsset.keySet());
+        personRepository.save(person);
+    }
+
+    /**
+     * 按媒体库批量重建 person_asset / face_count / needs_review / cover。
+     * 人脸索引或聚类结束后调用一次，避免逐人物多次往返。
+     */
+    @Transactional
+    public void syncLibrary(Long libraryId) {
+        List<Person> people = personRepository.findByLibraryIdOrderByIdAsc(libraryId);
+        if (people.isEmpty()) {
             return;
         }
+        Map<Long, List<Face>> byPerson = faceRepository.findByLibraryIdOrderByIdAsc(libraryId).stream()
+                .filter(face -> face.getPersonId() != null)
+                .collect(Collectors.groupingBy(Face::getPersonId));
+
+        personAssetRepository.deleteByPersonIdIn(people.stream().map(Person::getId).toList());
+        personAssetRepository.flush();
+
+        List<PersonAsset> links = new ArrayList<>();
+        for (Person person : people) {
+            List<Face> faces = byPerson.getOrDefault(person.getId(), List.of());
+            applyStats(person, faces);
+            LinkedHashMap<Long, BigDecimal> byAsset = distinctAssets(faces);
+            byAsset.forEach((assetId, score) -> links.add(link(person.getId(), assetId, score)));
+            applyCover(person, byAsset.keySet());
+        }
+        personRepository.saveAll(people);
+        personAssetRepository.saveAll(links);
+    }
+
+    private void applyStats(Person person, List<Face> faces) {
         float[] sum = null;
         int count = 0;
         for (Face face : faces) {
@@ -137,13 +173,38 @@ public class PersonService {
                 sum[i] /= count;
             }
             person.setCentroid(FloatVectorCodec.encode(FloatVectorCodec.normalize(sum)));
+        } else {
+            person.setCentroid(null);
         }
         person.setFaceCount(faces.size());
         person.setNeedsReviewCount((int) faces.stream().filter(Face::isNeedsReview).count());
-        personRepository.save(person);
     }
 
-    private OrgDtos.PersonItem toItem(Person person) {
+    private static LinkedHashMap<Long, BigDecimal> distinctAssets(List<Face> faces) {
+        LinkedHashMap<Long, BigDecimal> byAsset = new LinkedHashMap<>();
+        for (Face face : faces) {
+            byAsset.putIfAbsent(face.getAssetId(), face.getScore());
+        }
+        return byAsset;
+    }
+
+    private static PersonAsset link(Long personId, Long assetId, BigDecimal score) {
+        PersonAsset link = new PersonAsset();
+        link.setPersonId(personId);
+        link.setAssetId(assetId);
+        link.setConfidence(score == null ? null : score.setScale(3, RoundingMode.HALF_UP));
+        return link;
+    }
+
+    private static void applyCover(Person person, Set<Long> assetIds) {
+        Long cover = person.getCoverAssetId();
+        if (cover != null && assetIds.contains(cover)) {
+            return;
+        }
+        person.setCoverAssetId(assetIds.isEmpty() ? null : assetIds.iterator().next());
+    }
+
+    public OrgDtos.PersonItem toItem(Person person) {
         String cover = person.getCoverAssetId() == null ? null
                 : "/api/v1/assets/" + person.getCoverAssetId() + "/thumb?size=s";
         return new OrgDtos.PersonItem(person.getId(), person.getName(), person.getLibraryId(),

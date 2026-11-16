@@ -48,6 +48,18 @@ class TreeAssetApiTest {
     @Autowired
     private AssetRepository assetRepository;
 
+    @Autowired
+    private com.cloudalbum.organize.repository.PersonRepository personRepository;
+
+    @Autowired
+    private com.cloudalbum.organize.repository.FaceRepository faceRepository;
+
+    @Autowired
+    private com.cloudalbum.organize.repository.PersonAssetRepository personAssetRepository;
+
+    @Autowired
+    private com.cloudalbum.organize.service.PersonService personService;
+
     private String token;
     private Path tempDir;
     private Long backendId;
@@ -356,6 +368,86 @@ class TreeAssetApiTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"libraryId\":" + libraryId + "}"))
                 .andExpect(status().isConflict());
+    }
+
+    /**
+     * 回归：人物卡片与详情必须一致。聚类只写 face.person_id 时 person_asset 为空，
+     * 导致卡片显示 N 张照片、点进详情却是空列表。
+     */
+    @Test
+    @Order(10)
+    void personDetailAssetsDeriveFromFaces() throws Exception {
+        var first = savePersonAsset("person/a1.png");
+        var second = savePersonAsset("person/a2.png");
+
+        var person = new com.cloudalbum.organize.domain.Person();
+        person.setLibraryId(libraryId);
+        person.setClusterKey("e2e-person-assets");
+        person.setName("E2E 人物");
+        person = personRepository.save(person);
+
+        saveFace(person.getId(), first.getId());
+        saveFace(person.getId(), second.getId());
+
+        personService.syncLibrary(libraryId);
+
+        assertThat(personAssetRepository.countByPersonId(person.getId())).isEqualTo(2);
+        var stored = personRepository.findById(person.getId()).orElseThrow();
+        assertThat(stored.getFaceCount()).isEqualTo(2);
+        assertThat(stored.getCoverAssetId()).isIn(first.getId(), second.getId());
+
+        var people = mockMvc.perform(get("/api/v1/people?libraryId=" + libraryId).header("Authorization", auth()))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode node = null;
+        for (JsonNode item : json(people).path("data")) {
+            if (item.path("id").asLong() == person.getId()) {
+                node = item;
+            }
+        }
+        assertThat(node).isNotNull();
+        assertThat(node.path("assetCount").asInt()).isEqualTo(2);
+        assertThat(node.path("faceCount").asInt()).isEqualTo(2);
+        assertThat(node.path("coverUrl").asText()).isNotBlank();
+
+        var searched = mockMvc.perform(get("/api/v1/search?personId=" + person.getId() + "&size=50")
+                        .header("Authorization", auth()))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode data = json(searched).path("data");
+        assertThat(data.path("total").asInt()).isGreaterThanOrEqualTo(2);
+        java.util.Set<Long> ids = new java.util.LinkedHashSet<>();
+        data.path("items").forEach(item -> ids.add(item.path("id").asLong()));
+        assertThat(ids).contains(first.getId(), second.getId());
+    }
+
+    private com.cloudalbum.library.domain.Asset savePersonAsset(String key) {
+        var asset = new com.cloudalbum.library.domain.Asset();
+        asset.setLibraryId(libraryId);
+        asset.setBackendId(backendId);
+        asset.setStorageKey(key);
+        asset.setFileName(key.substring(key.lastIndexOf('/') + 1));
+        asset.setMime("image/png");
+        asset.setSizeBytes(120);
+        asset.setContentHash("person-hash-" + key);
+        asset.setStatus(com.cloudalbum.library.domain.AssetStatus.ACTIVE);
+        return assetRepository.save(asset);
+    }
+
+    private void saveFace(Long personId, Long assetId) {
+        var face = new com.cloudalbum.organize.domain.Face();
+        face.setLibraryId(libraryId);
+        face.setAssetId(assetId);
+        face.setPersonId(personId);
+        face.setBboxX(1);
+        face.setBboxY(1);
+        face.setBboxW(10);
+        face.setBboxH(10);
+        face.setScore(new java.math.BigDecimal("0.9000"));
+        face.setEmbedding(com.cloudalbum.common.util.FloatVectorCodec.encode(new float[]{1f, 0f, 0f}));
+        face.setModelVersion("e2e");
+        face.setNeedsReview(false);
+        faceRepository.save(face);
     }
 
     @AfterAll

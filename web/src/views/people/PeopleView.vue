@@ -265,7 +265,7 @@ onMounted(async () => {
           <el-icon v-else :size="30"><User /></el-icon>
         </div>
         <h3>{{ person.name || '未命名人物' }}</h3>
-        <p class="ca-muted">{{ person.faceCount ?? person.assetCount }} 张照片</p>
+        <p class="ca-muted">{{ person.assetCount }} 张照片</p>
         <el-tag v-if="person.needsReview" size="small" type="warning">待确认 {{ person.needsReview }}</el-tag>
         <div class="person-actions" @click.stop>
           <el-button v-if="auth.can('EDIT_META')" link size="small" @click="rename(person)">命名</el-button>
