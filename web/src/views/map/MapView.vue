@@ -18,12 +18,13 @@ const router = useRouter()
 const library = useLibraryStore()
 
 const libraryId = ref<number | undefined>(undefined)
-const zoom = ref(8)
+const zoom = ref(3)
 const clusters = ref<ClusterCell[]>([])
 const packs = ref<MapPack[]>([])
 const assets = ref<MapAsset[]>([])
 const selectedCell = ref<string | null>(null)
 const loading = ref(false)
+const emptyHint = ref(false)
 const packsVisible = ref(false)
 const installing = ref(false)
 const onlineName = ref('')
@@ -32,13 +33,15 @@ const onlineSha = ref('')
 const uploadName = ref('')
 const uploadFile = ref<File | null>(null)
 
-const VIEW_W = 960
-const VIEW_H = 480
+/** 无 PMTiles 时使用的内置中国底图范围（西/南/东/北）。 */
+const CHINA_BBOX: [number, number, number, number] = [73.5, 3.8, 135.1, 53.6]
+const CHINA_CENTER: [number, number] = [104.2, 36]
+const CHINA_GEOJSON = '/geo/china.json'
 
 const mapEl = ref<HTMLElement | null>(null)
 let map: maplibregl.Map | null = null
 let moveTimer: number | undefined
-const mapBbox = ref<number[]>([-180, -90, 180, 90])
+const mapBbox = ref<number[]>([...CHINA_BBOX])
 const mapZoom = ref(3)
 
 const rasterPack = computed(() =>
@@ -46,18 +49,12 @@ const rasterPack = computed(() =>
 )
 
 const total = computed(() => clusters.value.reduce((sum, cluster) => sum + cluster.count, 0))
-const maxCount = computed(() => Math.max(1, ...clusters.value.map((cluster) => cluster.count)))
+const maxCount = computed(() =>
+  clusters.value.length ? Math.max(...clusters.value.map((cluster) => cluster.count)) : 0
+)
 
-function x(lon: number): number {
-  return ((lon + 180) / 360) * VIEW_W
-}
-
-function y(lat: number): number {
-  return ((90 - lat) / 180) * VIEW_H
-}
-
-function radius(count: number): number {
-  return 4 + Math.sqrt(count / maxCount.value) * 14
+function applyZoom(): void {
+  map?.setZoom(zoom.value)
 }
 
 function thumb(id: number): string {
@@ -72,15 +69,13 @@ async function load(): Promise<void> {
   if (!libraryId.value) return
   loading.value = true
   try {
-    const bbox = rasterPack.value ? mapBbox.value.join(',') : '-180,-90,180,90'
-    const z = rasterPack.value ? mapZoom.value : zoom.value
+    const bbox = mapBbox.value.join(',')
+    const z = map ? Math.round(map.getZoom()) : zoom.value
     clusters.value = await geoApi.clusters({ libraryId: libraryId.value, zoom: z, bbox, limit: 500 })
     selectedCell.value = null
     assets.value = []
     renderClusters()
-    if (!clusters.value.length) {
-      ElMessage.info('该媒体库暂无带 GPS 的资产，可先执行“地点索引”')
-    }
+    emptyHint.value = clusters.value.length === 0
   } catch (error) {
     ElMessage.error(errorMessage(error, '加载地图聚合失败'))
   } finally {
@@ -123,32 +118,55 @@ function destroyMap(): void {
 }
 
 function initMap(): void {
-  const pack = rasterPack.value
-  if (!pack || !mapEl.value) return
+  if (!mapEl.value) return
   destroyMap()
-  const bbox = pack.bbox && pack.bbox.length === 4 ? pack.bbox : [-180, -90, 180, 90]
+  const pack = rasterPack.value
+  const bbox = pack?.bbox && pack.bbox.length === 4 ? pack.bbox : [...CHINA_BBOX]
   mapBbox.value = [...bbox]
-  mapZoom.value = Math.min(pack.minZoom ?? 2, pack.maxZoom ?? 6)
+  mapZoom.value = pack ? Math.min(pack.minZoom ?? 2, pack.maxZoom ?? 6) : 3
+
+  const sources: Record<string, unknown> = {}
+  const layers: Record<string, unknown>[] = []
+  if (pack) {
+    sources.base = {
+      type: 'raster',
+      tiles: [withToken(`/api/v1/map/tiles/${pack.name}/{z}/{x}/{y}.png`)],
+      tileSize: 256,
+      minzoom: pack.minZoom ?? 0,
+      maxzoom: pack.maxZoom ?? 6
+    }
+    layers.push({ id: 'base', type: 'raster', source: 'base' })
+  } else {
+    // 未安装瓦片包时使用内置中国国界底图：离线可用，不调用在线地图服务
+    sources.china = { type: 'geojson', data: CHINA_GEOJSON }
+    layers.push({
+      id: 'china-fill',
+      type: 'fill',
+      source: 'china',
+      paint: { 'fill-color': '#e9eff7', 'fill-opacity': 1 }
+    })
+    layers.push({
+      id: 'china-line',
+      type: 'line',
+      source: 'china',
+      paint: { 'line-color': '#9aa7b8', 'line-width': 0.8 }
+    })
+  }
+
+  const center: [number, number] = pack
+    ? [(bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2]
+    : CHINA_CENTER
   map = new maplibregl.Map({
     container: mapEl.value,
-    style: {
-      version: 8,
-      sources: {
-        base: {
-          type: 'raster',
-          tiles: [withToken(`/api/v1/map/tiles/${pack.name}/{z}/{x}/{y}.png`)],
-          tileSize: 256,
-          minzoom: pack.minZoom ?? 0,
-          maxzoom: pack.maxZoom ?? 6
-        }
-      },
-      layers: [{ id: 'base', type: 'raster', source: 'base' }]
-    },
-    center: [(bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2],
-    zoom: Math.min(pack.minZoom ?? 2, pack.maxZoom ?? 6),
+    style: { version: 8, sources: sources as never, layers: layers as never },
+    center,
+    zoom: mapZoom.value,
     renderWorldCopies: false,
-    maxBounds: [[bbox[0], bbox[1]], [bbox[2], bbox[3]]],
+    maxZoom: pack ? (pack.maxZoom ?? 6) : 8,
     attributionControl: false
+  })
+  map.on('error', () => {
+    // 底图数据缺失时保持静默，聚合点与空状态仍然可用
   })
   map.on('load', () => {
     if (!map) return
@@ -189,6 +207,7 @@ function initMap(): void {
     if (west > east) { const t = west; west = east; east = t }
     mapBbox.value = [Math.max(-180, west), Math.max(-90, bounds.getSouth()), Math.min(180, east), Math.min(90, bounds.getNorth())]
     mapZoom.value = Math.round(map.getZoom())
+    zoom.value = mapZoom.value
     if (moveTimer) window.clearTimeout(moveTimer)
     moveTimer = window.setTimeout(() => void load(), 300)
   })
@@ -250,6 +269,8 @@ async function removePack(pack: MapPack): Promise<void> {
     ElMessage.success('已删除')
     await loadPacks()
     destroyMap()
+    await nextTick()
+    initMap()
     await load()
   } catch (error) {
     if (error === 'cancel' || error === 'close') return
@@ -295,7 +316,7 @@ onBeforeUnmount(destroyMap)
       <div>
         <h2 class="ca-page-title">地图</h2>
         <p class="ca-page-subtitle">
-          按 GPS 网格聚合（geohash） · 本地离线瓦片或网格视图，不调用在线地图服务
+          按 GPS 网格聚合（geohash） · 默认内置中国底图，安装 PMTiles 瓦片包后切换为离线地图
         </p>
       </div>
       <div class="spacer" />
@@ -304,7 +325,7 @@ onBeforeUnmount(destroyMap)
       </el-select>
       <div v-if="!rasterPack" class="zoom">
         <span class="ca-muted small">缩放 {{ zoom }}</span>
-        <el-slider v-model="zoom" :min="3" :max="13" :step="1" style="width: 140px" @change="load" />
+        <el-slider v-model="zoom" :min="3" :max="8" :step="1" style="width: 140px" @change="applyZoom" />
       </div>
       <el-button :icon="Location" @click="indexGeo">地点索引</el-button>
       <el-button :icon="Delete" @click="packsVisible = true">瓦片包</el-button>
@@ -322,16 +343,25 @@ onBeforeUnmount(destroyMap)
     </div>
 
     <el-alert
-      v-if="!packs.length"
+      v-if="emptyHint"
       class="offline-hint"
       type="info"
       :closable="false"
       show-icon
-      title="当前为离线网格视图（未安装 PMTiles 瓦片包）"
-      description="可点击右上角“瓦片包”在线安装或上传本地 .pmtiles；安装后自动切换为底图视图。"
+      title="该媒体库暂无带 GPS 的资产"
+      description="可点击右上角“地点索引”重新解析 EXIF GPS；底图仍可正常浏览。"
     />
     <el-alert
-      v-else-if="rasterPack"
+      v-if="!rasterPack"
+      class="offline-hint"
+      type="info"
+      :closable="false"
+      show-icon
+      title="内置中国底图（离线国界）"
+      description="未安装 PMTiles 瓦片包；点击右上角“瓦片包”可在线安装或上传本地 .pmtiles，安装后自动切换。"
+    />
+    <el-alert
+      v-else
       class="offline-hint"
       type="success"
       :closable="false"
@@ -342,26 +372,9 @@ onBeforeUnmount(destroyMap)
 
     <div class="map-layout">
       <section class="ca-card map-card" v-loading="loading">
-        <div v-if="rasterPack" ref="mapEl" class="maplibre"></div>
-        <svg v-else class="map-svg" :viewBox="`0 0 ${VIEW_W} ${VIEW_H}`" role="img" aria-label="地点聚合图">
-          <rect :width="VIEW_W" :height="VIEW_H" class="map-bg" />
-          <line v-for="i in 5" :key="`h${i}`" :x1="0" :x2="VIEW_W" :y1="(VIEW_H / 6) * i" :y2="(VIEW_H / 6) * i" class="grid" />
-          <line v-for="i in 11" :key="`v${i}`" :y1="0" :y2="VIEW_H" :x1="(VIEW_W / 12) * i" :x2="(VIEW_W / 12) * i" class="grid" />
-          <g
-            v-for="cluster in clusters"
-            :key="cluster.cell"
-            class="cluster"
-            :class="{ active: selectedCell === cluster.cell }"
-            role="button"
-            :aria-label="`${cluster.city || '地点'} 附近 ${cluster.count} 张`"
-            @click="openCell(cluster)"
-          >
-            <circle :cx="x(cluster.lon)" :cy="y(cluster.lat)" :r="radius(cluster.count)" />
-            <text :x="x(cluster.lon)" :y="y(cluster.lat) + 3">{{ cluster.count }}</text>
-          </g>
-        </svg>
+        <div ref="mapEl" class="maplibre"></div>
         <div class="map-legend ca-muted small">
-          {{ rasterPack ? '点击圆点查看地点资产 · 移动/缩放自动重新聚合' : '圆点大小 = 该网格内资产数量 · 点击查看地点资产' }}
+          {{ rasterPack ? '点击圆点查看地点资产 · 移动/缩放自动重新聚合' : '内置中国底图 · 圆点大小 = 该网格内资产数量 · 点击查看地点资产' }}
         </div>
       </section>
 
@@ -379,6 +392,7 @@ onBeforeUnmount(destroyMap)
             <span class="cell-name">{{ cluster.city || `${cluster.lat.toFixed(2)}, ${cluster.lon.toFixed(2)}` }}</span>
             <span class="cell-count">{{ cluster.count }}</span>
           </button>
+          <span v-if="!clusters.length" class="ca-muted small">暂无地点数据</span>
         </div>
       </aside>
     </div>
@@ -470,42 +484,12 @@ onBeforeUnmount(destroyMap)
 .map-card {
   padding: 8px;
 }
-.map-svg {
-  width: 100%;
-  height: auto;
-  display: block;
-  background: #0f172a;
-  border-radius: 8px;
-}
 .maplibre {
   width: 100%;
   height: 480px;
   border-radius: 8px;
   overflow: hidden;
-  background: #0f172a;
-}
-.map-bg {
-  fill: #0f172a;
-}
-.grid {
-  stroke: rgba(148, 163, 184, 0.18);
-  stroke-width: 0.5;
-}
-.cluster circle {
-  fill: rgba(79, 70, 229, 0.75);
-  stroke: rgba(255, 255, 255, 0.65);
-  stroke-width: 1;
-  cursor: pointer;
-}
-.cluster.active circle {
-  fill: #22d3ee;
-  stroke: #fff;
-}
-.cluster text {
-  fill: #fff;
-  font-size: 9px;
-  text-anchor: middle;
-  pointer-events: none;
+  background: #e9eff7;
 }
 .map-legend {
   padding: 6px 8px 2px;
