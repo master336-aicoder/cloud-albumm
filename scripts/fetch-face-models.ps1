@@ -1,4 +1,5 @@
-﻿# 涓嬭浇鏈湴浜鸿劯妯″瀷锛堜笉闅忎粨搴撳垎鍙戯紱闇€鑱旂綉锛?# 鐢ㄦ硶锛歱owershell -ExecutionPolicy Bypass -File scripts/fetch-face-models.ps1 [-ModelDir data/models/face]
+# Download local face models (not bundled with the repo; requires network).
+# Usage: powershell -ExecutionPolicy Bypass -File scripts/fetch-face-models.ps1 [-ModelDir server/data/models/face]
 param(
   [string]$ModelDir = "server/data/models/face"
 )
@@ -32,5 +33,4 @@ if (-not (Test-Path $embed)) {
 Get-FileHash $yunet -Algorithm SHA256 | ForEach-Object { "yunet sha256=$($_.Hash)" }
 Get-FileHash $embed -Algorithm SHA256 | ForEach-Object { "embed sha256=$($_.Hash)" }
 Write-Host "OK: models installed in $dir"
-Write-Host "restart backend (or POST /api/v1/ai/models) to load them."
-
+Write-Host "restart backend to load them."

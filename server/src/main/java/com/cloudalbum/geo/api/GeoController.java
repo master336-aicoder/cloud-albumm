@@ -8,6 +8,8 @@ import com.cloudalbum.common.task.TaskSpec;
 import com.cloudalbum.common.task.TaskSubmitter;
 import com.cloudalbum.common.task.TaskType;
 import com.cloudalbum.geo.service.GeoClusterService;
+import com.cloudalbum.geo.service.MapPackService;
+import com.cloudalbum.geo.service.PMTilesReader;
 import com.cloudalbum.library.repository.LibraryRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
@@ -15,7 +17,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -32,6 +36,7 @@ import java.util.Map;
 public class GeoController {
 
     private final GeoClusterService geoClusterService;
+    private final MapPackService mapPackService;
     private final LibraryRepository libraryRepository;
     private final ObjectProvider<TaskSubmitter> taskSubmitterProvider;
 
@@ -59,7 +64,50 @@ public class GeoController {
 
     @GetMapping("/map/packs")
     public ApiResponse<List<GeoDtos.MapPack>> packs() {
-        return ApiResponse.ok(geoClusterService.packs());
+        return ApiResponse.ok(mapPackService.list());
+    }
+
+    /** 在线安装：提交下载任务（202）。 */
+    @PostMapping("/map/packs:install")
+    @PreAuthorize("hasAnyRole('OWNER','ADMIN')")
+    public ResponseEntity<ApiResponse<GeoDtos.TaskResponse>> installPack(
+            @AuthenticationPrincipal CurrentUser user,
+            @RequestBody GeoDtos.InstallRequest request) {
+        if (request == null) {
+            throw new BizException(ErrorCode.COM_002, "请求体不能为空");
+        }
+        return ResponseEntity.status(HttpStatus.ACCEPTED)
+                .body(ApiResponse.ok(mapPackService.installOnline(
+                        request.name(), request.url(), request.sha256(), user.id())));
+    }
+
+    /** 离线安装：上传本地 .pmtiles。 */
+    @PostMapping("/map/packs/upload")
+    @PreAuthorize("hasAnyRole('OWNER','ADMIN')")
+    public ApiResponse<GeoDtos.MapPack> uploadPack(@RequestParam String name,
+                                                   @RequestParam("file") org.springframework.web.multipart.MultipartFile file) {
+        return ApiResponse.ok(mapPackService.installUpload(name, file));
+    }
+
+    @DeleteMapping("/map/packs/{name}")
+    @PreAuthorize("hasAnyRole('OWNER','ADMIN')")
+    public ApiResponse<Void> deletePack(@PathVariable String name) {
+        mapPackService.delete(name);
+        return ApiResponse.ok();
+    }
+
+    /** 离线瓦片：PMTiles Range 读取（gzip 内部压缩已解压）。 */
+    @GetMapping("/map/tiles/{pack}/{z}/{x}/{y}.{ext}")
+    public ResponseEntity<byte[]> tile(@PathVariable String pack, @PathVariable int z,
+                                       @PathVariable int x, @PathVariable int y) {
+        PMTilesReader.Tile tile = mapPackService.tile(pack, z, x, y);
+        if (tile == null) {
+            return ResponseEntity.notFound().build();
+        }
+        return ResponseEntity.ok()
+                .cacheControl(org.springframework.http.CacheControl.maxAge(java.time.Duration.ofDays(7)).cachePublic())
+                .contentType(org.springframework.http.MediaType.parseMediaType(tile.contentType()))
+                .body(tile.data());
     }
 
     /** 重解析库内 EXIF GPS（本地离线任务）。 */

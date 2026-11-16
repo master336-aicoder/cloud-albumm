@@ -33,9 +33,6 @@ public class GeoClusterService {
             .expireAfterWrite(Duration.ofSeconds(60))
             .build();
 
-    @Value("${app.map.pack-dir:./data/maps}")
-    private String packDir;
-
     public List<GeoDtos.ClusterCell> clusters(long libraryId, int zoom, double[] bbox, int limit) {
         String key = libraryId + ":" + zoom + ":" + bboxKey(bbox) + ":" + limit;
         return cache.get(key, ignored -> computeClusters(libraryId, zoom, bbox, limit));
@@ -66,32 +63,6 @@ public class GeoClusterService {
             items.add(new GeoDtos.MapAsset(id, 0, 0, "/api/v1/assets/" + id + "/thumb?size=s"));
         }
         return items;
-    }
-
-    public List<GeoDtos.MapPack> packs() {
-        Path dir = Path.of(packDir);
-        if (!Files.isDirectory(dir)) {
-            return List.of();
-        }
-        try (var stream = Files.list(dir)) {
-            return stream
-                    .filter(path -> path.getFileName().toString().toLowerCase().endsWith(".pmtiles"))
-                    .map(path -> new GeoDtos.MapPack(
-                            stripExtension(path.getFileName().toString()),
-                            "unknown",
-                            true,
-                            "© OpenStreetMap contributors",
-                            path.toAbsolutePath().toString()))
-                    .toList();
-        } catch (Exception e) {
-            log.warn("map packs scan failed: {}", e.getMessage());
-            return List.of();
-        }
-    }
-
-    private static String stripExtension(String name) {
-        int dot = name.lastIndexOf('.');
-        return dot > 0 ? name.substring(0, dot) : name;
     }
 
     private static String bboxKey(double[] bbox) {

@@ -22,6 +22,17 @@ export interface MapPack {
   installed: boolean
   attribution?: string
   path?: string
+  sizeBytes?: number
+  minZoom?: number
+  maxZoom?: number
+  bbox?: number[]
+  sha256?: string
+  tileType?: number
+}
+
+export interface InstallTask {
+  taskId: number
+  status: string
 }
 
 export const geoApi = {
@@ -35,5 +46,20 @@ export const geoApi = {
 
   packs(): Promise<MapPack[]> {
     return request.get<MapPack[]>('/map/packs', { silent: true })
+  },
+
+  install(name: string, url: string, sha256?: string): Promise<InstallTask> {
+    return request.post<InstallTask>('/map/packs:install', { name, url, sha256 })
+  },
+
+  upload(name: string, file: File): Promise<MapPack> {
+    const form = new FormData()
+    form.append('name', name)
+    form.append('file', file)
+    return request.post<MapPack>('/map/packs/upload', form, { headers: { 'Content-Type': 'multipart/form-data' } })
+  },
+
+  remove(name: string): Promise<void> {
+    return request.delete<void>(`/map/packs/${encodeURIComponent(name)}`)
   }
 }

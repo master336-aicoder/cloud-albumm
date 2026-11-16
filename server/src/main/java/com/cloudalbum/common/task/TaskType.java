@@ -7,5 +7,7 @@ public enum TaskType {
     /** 人脸：检测 + 特征索引（07 §16.2） */
     FACE_INDEX,
     /** 人脸：增量聚类 */
-    FACE_CLUSTER
+    FACE_CLUSTER,
+    /** 地图：在线安装 PMTiles 瓦片包（下载 + 校验） */
+    MAP_PACK_INSTALL
 }

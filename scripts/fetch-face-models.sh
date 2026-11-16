@@ -1,5 +1,6 @@
-﻿#!/usr/bin/env bash
-# 涓嬭浇鏈湴浜鸿劯妯″瀷锛堜笉闅忎粨搴撳垎鍙戯紱闇€鑱旂綉锛?# 鐢ㄦ硶锛歜ash scripts/fetch-face-models.sh [server/data/models/face]
+#!/usr/bin/env bash
+# Download local face models (not bundled with the repo; requires network).
+# Usage: bash scripts/fetch-face-models.sh [server/data/models/face]
 set -euo pipefail
 
 MODEL_DIR="${1:-server/data/models/face}"
@@ -29,4 +30,3 @@ fi
 sha256sum "$DIR/yunet.onnx" "$DIR/mobilefacenet.onnx" 2>/dev/null || true
 echo "OK: models installed in $DIR"
 echo "restart backend to load them."
-
