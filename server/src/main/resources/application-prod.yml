@@ -1,0 +1,55 @@
+# 生产部署 profile：H2 file 持久库 + 演示数据关闭 + 优雅停机
+# 启动：java -jar cloudalbum-server-0.1.0.jar --spring.profiles.active=prod
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+
+spring:
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  datasource:
+    url: jdbc:h2:file:${APP_DATA_DIR:./data}/db/cloudalbum;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;AUTO_SERVER=TRUE
+    username: sa
+    password: ""
+    hikari:
+      maximum-pool-size: 16
+      minimum-idle: 4
+  flyway:
+    clean-disabled: true
+
+app:
+  instance-name: ${APP_INSTANCE_NAME:CloudAlbum}
+  secret-key: ${APP_SECRET_KEY:}
+  cache-dir: ${APP_DATA_DIR:./data}/cache
+  upload-dir: ${APP_DATA_DIR:./data}/uploads
+  backup-dir: ${APP_DATA_DIR:./data}/backup
+  demo:
+    seed: false
+  security:
+    # 反向代理/自定义域名时通过 APP_CORS_ORIGINS 配置，多个用逗号分隔
+    cors-allowed-origins: ${APP_CORS_ORIGINS:http://localhost:8080}
+    csrf:
+      # 前端默认使用 Bearer 令牌；如启用 Cookie 会话再开启 CSRF
+      enabled: ${APP_CSRF_ENABLED:false}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+
+logging:
+  level:
+    root: INFO
+    com.cloudalbum: INFO
+  file:
+    name: ${APP_DATA_DIR:./data}/logs/server.log
+  logback:
+    rollingpolicy:
+      max-file-size: 50MB
+      max-history: 30

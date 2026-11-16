@@ -1,0 +1,25 @@
+[Unit]
+Description=CloudAlbum self-hosted photo library
+Documentation=https://github.com/cloudalbum
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=cloudalbum
+Group=cloudalbum
+WorkingDirectory=/opt/cloudalbum
+EnvironmentFile=/etc/cloudalbum/cloudalbum.env
+# 生产 profile：H2 file + 日志文件 + 优雅停机；数据目录由 APP_DATA_DIR 指定
+ExecStart=/usr/bin/java -Xms256m -Xmx2g -XX:+UseG1GC -Dfile.encoding=UTF-8 -jar /opt/cloudalbum/cloudalbum-server-0.1.0.jar --spring.profiles.active=prod
+Restart=on-failure
+RestartSec=5
+SuccessExitStatus=143
+TimeoutStopSec=40
+LimitNOFILE=65536
+NoNewPrivileges=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/cloudalbum
+
+[Install]
+WantedBy=multi-user.target

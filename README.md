@@ -97,11 +97,21 @@ npm --prefix web run dev
 ### 3.5 单 Jar 交付（前端内嵌）
 
 ```powershell
+# 构建（Windows）
 .\scripts\build-single-jar.ps1
-java -Xmx1g -jar server/target/cloudalbum-server-0.1.0.jar
+
+# 生产启动（H2 file + 演示数据关闭 + 优雅停机）
+$env:APP_SECRET_KEY = "<32 字节 Base64>"
+.\scripts\run-prod.ps1 -Port 8080 -DataDir D:/CloudAlbum/data
 ```
 
-前端构建产物会复制到 `server/src/main/resources/static/`，由 Spring Boot 直接托管。
+```bash
+# Linux
+./scripts/run-prod.sh
+# 或 systemd：deploy/cloudalbum.service
+```
+
+前端构建产物会复制到 `server/src/main/resources/static/`，由 Spring Boot 直接托管。生产部署（Windows/Linux、systemd、Nginx、备份/升级/回滚）见 [`doc/16-部署与运维手册.md`](./doc/16-部署与运维手册.md)。
 
 ### 3.6 Windows 桌面端（Tauri 2）
 
@@ -210,3 +220,4 @@ npm --prefix web run build
 - [存储协议实现说明](doc/13-存储协议实现说明.md)
 - [功能测试案例与执行报告](doc/14-功能测试案例与执行报告.md)
 - [需求覆盖矩阵](doc/15-需求覆盖矩阵.md)
+- [部署与运维手册](doc/16-部署与运维手册.md)
