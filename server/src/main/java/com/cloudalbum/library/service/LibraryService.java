@@ -29,8 +29,10 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -133,16 +135,53 @@ public class LibraryService {
     public void unmount(Long libraryId, Long backendId, Long actorId) {
         accessGuard.assertLibrary(actorId, libraryId, "EDIT");
         getEntity(libraryId);
+        unmountInternal(libraryId, backendId);
+        events.publishEvent(AuditEvent.of(actorId, "LIBRARY_UNMOUNT", "LIBRARY", libraryId));
+    }
+
+    /**
+     * 整体设置挂载集合（保存语义）：目标集合新增的挂载，缺失的卸载。
+     * 前端弹窗勾选后一次提交，避免逐个挂载/卸载产生的中间态。
+     */
+    @Transactional
+    public LibraryDto setMounts(Long libraryId, List<Long> backendIds, Long actorId) {
+        accessGuard.assertLibrary(actorId, libraryId, "EDIT");
+        getEntity(libraryId);
+        LinkedHashSet<Long> desired = new LinkedHashSet<>();
+        if (backendIds != null) {
+            backendIds.stream().filter(java.util.Objects::nonNull).forEach(desired::add);
+        }
+        Map<Long, LibraryBackend> current = libraryBackendRepository.findByLibraryId(libraryId).stream()
+                .collect(Collectors.toMap(LibraryBackend::getBackendId, item -> item, (left, right) -> left));
+        for (Long backendId : current.keySet()) {
+            if (!desired.contains(backendId)) {
+                unmountInternal(libraryId, backendId);
+            }
+        }
+        for (Long backendId : desired) {
+            LibraryBackend existing = current.get(backendId);
+            if (existing == null) {
+                mountInternal(libraryId, backendId, true);
+            } else if (!existing.isEnabled()) {
+                existing.setEnabled(true);
+                libraryBackendRepository.save(existing);
+            }
+        }
+        events.publishEvent(AuditEvent.of(actorId, "LIBRARY_MOUNT_SET", "LIBRARY", libraryId));
+        return toDto(getEntity(libraryId));
+    }
+
+    private void unmountInternal(Long libraryId, Long backendId) {
         if (!libraryBackendRepository.existsByLibraryIdAndBackendId(libraryId, backendId)) {
             throw new BizException(ErrorCode.LIB_006);
         }
         libraryBackendRepository.deleteByLibraryIdAndBackendId(libraryId, backendId);
+        libraryBackendRepository.flush();
         List<Asset> assets = assetRepository.findByBackendIdAndStatus(backendId, AssetStatus.ACTIVE).stream()
                 .filter(a -> a.getLibraryId().equals(libraryId))
                 .toList();
         assets.forEach(Asset::markMissing);
         assetRepository.saveAll(assets);
-        events.publishEvent(AuditEvent.of(actorId, "LIBRARY_UNMOUNT", "LIBRARY", libraryId));
     }
 
     public LibraryStatsDto stats(Long libraryId) {

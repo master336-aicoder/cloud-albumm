@@ -34,14 +34,14 @@ const form = reactive({
 
 const mountVisible = ref(false)
 const mountLibrary = ref<Library | null>(null)
-const mountBackendId = ref<number | null>(null)
-const unmountMode = ref(false)
+const mountSelection = ref<number[]>([])
+const mountSaving = ref(false)
+
+const mountedIds = computed(() => new Set((mountLibrary.value?.backends ?? []).map((item) => item.backendId)))
 
 const statsVisible = ref(false)
 const stats = ref<LibraryStats | null>(null)
 const statsLoading = ref(false)
-
-const writableBackends = computed(() => backends.value.filter((item) => !item.readOnly))
 
 let scanTimer: number | undefined
 
@@ -177,35 +177,43 @@ async function maintain(item: Library, mode: string): Promise<void> {
 
 function openMount(item: Library): void {
   mountLibrary.value = item
-  mountBackendId.value = null
-  unmountMode.value = false
+  mountSelection.value = (item.backends ?? []).map((mount) => mount.backendId)
   mountVisible.value = true
 }
 
-function openUnmount(item: Library): void {
-  mountLibrary.value = item
-  mountBackendId.value = null
-  unmountMode.value = true
-  mountVisible.value = true
+function isMounted(backendId: number): boolean {
+  return mountedIds.value.has(backendId)
 }
 
-async function submitMount(): Promise<void> {
-  if (!mountLibrary.value || !mountBackendId.value) {
-    ElMessage.warning('请选择存储后端')
+function toggleMount(backendId: number, checked: boolean): void {
+  const selected = new Set(mountSelection.value)
+  if (checked) selected.add(backendId)
+  else selected.delete(backendId)
+  mountSelection.value = [...selected]
+}
+
+/** 保存勾选结果：新增的挂载、取消的卸载，由后端一次差量处理。 */
+async function submitMounts(): Promise<void> {
+  if (!mountLibrary.value) return
+  const before = new Set(mountedIds.value)
+  const after = new Set(mountSelection.value)
+  const added = [...after].filter((id) => !before.has(id))
+  const removed = [...before].filter((id) => !after.has(id))
+  if (!added.length && !removed.length) {
+    mountVisible.value = false
     return
   }
+  mountSaving.value = true
   try {
-    if (unmountMode.value) {
-      await libraryApi.unmount(mountLibrary.value.id, mountBackendId.value)
-      ElMessage.success('已卸载后端')
-    } else {
-      await libraryApi.mount(mountLibrary.value.id, mountBackendId.value)
-      ElMessage.success('已挂载后端')
-    }
+    const updated = await libraryApi.setMounts(mountLibrary.value.id, [...after])
+    library.upsert(updated)
+    ElMessage.success(`已保存：挂载 ${added.length} 个，卸载 ${removed.length} 个`)
     mountVisible.value = false
     await library.load()
   } catch (error) {
-    ElMessage.error(errorMessage(error, '操作失败'))
+    ElMessage.error(errorMessage(error, '保存挂载失败'))
+  } finally {
+    mountSaving.value = false
   }
 }
 
@@ -265,7 +273,7 @@ onMounted(load)
             <div class="ca-muted small">{{ formatBytes(row.totalBytes) }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="挂载目录" min-width="220">
+        <el-table-column label="挂载目录" min-width="260">
           <template #default="{ row }">
             <div v-if="row.backends?.length" class="mount-list">
               <div
@@ -274,6 +282,7 @@ onMounted(load)
                 class="mount-row"
                 :title="`${mount.name}（${mount.protocol}） · ${mount.rootPath || '/'}`"
               >
+                <span class="mount-name">{{ mount.name }}</span>
                 <el-tag size="small" :type="mount.enabled ? 'info' : 'danger'">{{ mount.protocol }}</el-tag>
                 <span class="mount-path">{{ mount.rootPath || '/' }}</span>
                 <el-tag v-if="!mount.enabled" size="small" type="danger">停用</el-tag>
@@ -296,8 +305,7 @@ onMounted(load)
             <el-button link size="small" @click="router.push(`/libraries/${row.id}/explorer`)">浏览</el-button>
             <el-button link type="primary" size="small" @click="scan(row)">扫描</el-button>
             <el-button link size="small" @click="openStats(row)">统计</el-button>
-            <el-button link size="small" @click="openMount(row)">挂载</el-button>
-            <el-button link size="small" @click="openUnmount(row)">卸载</el-button>
+            <el-button link size="small" @click="openMount(row)">挂载管理</el-button>
             <el-dropdown trigger="click">
               <el-button link size="small">更多</el-button>
               <template #dropdown>
@@ -356,19 +364,30 @@ onMounted(load)
       </template>
     </el-dialog>
 
-    <el-dialog v-model="mountVisible" :title="unmountMode ? '卸载存储后端' : '挂载存储后端'" width="460px">
-      <p class="ca-muted">媒体库：<b>{{ mountLibrary?.name }}</b></p>
-      <el-select v-model="mountBackendId" placeholder="选择存储后端" style="width: 100%">
-        <el-option
-          v-for="item in unmountMode ? backends : writableBackends"
-          :key="item.id"
-          :label="`${item.name}（${item.protocol}）`"
-          :value="item.id"
-        />
-      </el-select>
+    <el-dialog v-model="mountVisible" title="挂载管理" width="560px">
+      <p class="ca-muted mount-tip">
+        媒体库：<b>{{ mountLibrary?.name }}</b> · 勾选即挂载，取消勾选即卸载，点击“保存”后统一生效
+      </p>
+      <div class="backend-pick">
+        <div v-for="item in backends" :key="item.id" class="backend-option" :class="{ 'is-active': mountSelection.includes(item.id) }">
+          <el-checkbox
+            :model-value="mountSelection.includes(item.id)"
+            :disabled="item.readOnly && !isMounted(item.id)"
+            @change="(checked: boolean | string | number) => toggleMount(item.id, !!checked)"
+          >
+            <span class="backend-name">{{ item.name }}</span>
+            <el-tag size="small" type="info" class="backend-tag">{{ item.protocol }}</el-tag>
+            <el-tag v-if="item.readOnly" size="small" type="warning" class="backend-tag">只读</el-tag>
+            <el-tag v-if="isMounted(item.id)" size="small" type="success" class="backend-tag">已挂载</el-tag>
+          </el-checkbox>
+          <div class="backend-path" :title="item.rootPath">{{ item.rootPath || '/' }}</div>
+        </div>
+        <p v-if="!backends.length" class="ca-muted small">尚未创建存储库，请先在“存储设置”中添加。</p>
+      </div>
+      <p class="ca-muted mount-tip">卸载后，该存储库在当前媒体库中的资产会被标记为缺失，原件不受影响。</p>
       <template #footer>
         <el-button @click="mountVisible = false">取消</el-button>
-        <el-button type="primary" :disabled="!mountBackendId" @click="submitMount">{{ unmountMode ? '卸载' : '挂载' }}</el-button>
+        <el-button type="primary" :loading="mountSaving" @click="submitMounts">保存</el-button>
       </template>
     </el-dialog>
 
@@ -422,6 +441,51 @@ onMounted(load)
   max-width: 220px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 11px;
+}
+.mount-name {
+  flex: 0 0 auto;
+  max-width: 130px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+}
+.mount-tip {
+  margin: 0 0 10px;
+  font-size: 12px;
+}
+.backend-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 360px;
+  overflow: auto;
+}
+.backend-option {
+  padding: 8px 10px;
+  border: 1px solid var(--ca-border);
+  border-radius: 8px;
+}
+.backend-option.is-active {
+  border-color: var(--el-color-primary-light-5);
+  background: var(--el-color-primary-light-9);
+}
+.backend-name {
+  font-size: 13px;
+  font-weight: 600;
+}
+.backend-tag {
+  margin-left: 6px;
+}
+.backend-path {
+  margin-left: 24px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  color: var(--ca-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .small {
   font-size: 11px;

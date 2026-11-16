@@ -24,6 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -448,6 +449,40 @@ class TreeAssetApiTest {
         face.setModelVersion("e2e");
         face.setNeedsReview(false);
         faceRepository.save(face);
+    }
+
+    /**
+     * 挂载管理保存语义：一次提交目标集合，服务端按差量挂载/卸载，返回最新挂载快照。
+     */
+    @Test
+    @Order(11)
+    void setMountsReplacesBackendSet() throws Exception {
+        Path extraDir = Files.createTempDirectory(Path.of("target").toAbsolutePath(), "e2e-mount-");
+        var extra = mockMvc.perform(post("/api/v1/storage/backends").header("Authorization", auth())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"E2E 第二存储\",\"protocol\":\"local\",\"rootPath\":\""
+                                + extraDir.toString().replace("\\", "\\\\") + "\",\"readOnly\":false}"))
+                .andExpect(status().isCreated())
+                .andReturn();
+        long extraBackendId = json(extra).path("data").path("id").asLong();
+
+        mockMvc.perform(put("/api/v1/libraries/" + libraryId + "/backends").header("Authorization", auth())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"backendIds\":[" + backendId + "," + extraBackendId + "]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.backends.length()").value(2));
+
+        mockMvc.perform(put("/api/v1/libraries/" + libraryId + "/backends").header("Authorization", auth())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"backendIds\":[" + backendId + "]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.backends.length()").value(1))
+                .andExpect(jsonPath("$.data.backends[0].backendId").value(backendId));
+
+        var lib = mockMvc.perform(get("/api/v1/libraries/" + libraryId).header("Authorization", auth()))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(json(lib).path("data").path("backends").size()).isEqualTo(1);
     }
 
     @AfterAll

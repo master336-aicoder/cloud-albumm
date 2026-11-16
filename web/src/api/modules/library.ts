@@ -67,6 +67,10 @@ export const libraryApi = {
   unmount(id: number, backendId: number): Promise<void> {
     return request.delete<void>(`/libraries/${id}/backends/${backendId}`)
   },
+  /** 整体设置挂载集合（保存语义）：服务端按差量挂载/卸载。 */
+  setMounts(id: number, backendIds: number[]): Promise<Library> {
+    return request.put<Library>(`/libraries/${id}/backends`, { backendIds })
+  },
   maintain(id: number, mode: 'RESCAN' | 'REINDEX' | 'REBUILD_THUMBS' | 'VERIFY_HASH'): Promise<{ taskId: number }> {
     return request.post<{ taskId: number }>(`/libraries/${id}:maintain`, { kind: mode })
   }
