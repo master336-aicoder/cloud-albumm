@@ -35,6 +35,7 @@ const loading = ref(true)
 const failed = ref(false)
 const errorText = ref('')
 const scale = ref(1)
+const tinyMedia = ref(false)
 const infoOpen = ref(true)
 const imageLoaded = ref(false)
 const useOriginal = ref(false)
@@ -75,6 +76,7 @@ async function load(): Promise<void> {
   detail.value = null
   scale.value = 1
   imageLoaded.value = false
+  tinyMedia.value = false
   useOriginal.value = false
   commentsPending.value = false
   comments.value = []
@@ -313,6 +315,12 @@ async function saveEdit(): Promise<void> {
   }
 }
 
+function onImageLoaded(event: Event): void {
+  const img = event.target as HTMLImageElement
+  tinyMedia.value = img.naturalWidth > 0 && (img.naturalWidth < 32 || img.naturalHeight < 32)
+  imageLoaded.value = true
+}
+
 function onImageError(): void {
   if (!useOriginal.value) {
     failed.value = true
@@ -331,6 +339,10 @@ function activeThumbVisible(): void {
 
 function onKeydown(event: KeyboardEvent): void {
   if (editing.value) return
+  const target = event.target as HTMLElement | null
+  if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+    return
+  }
   const key = event.key.toLowerCase()
   if (key === 'arrowleft') {
     event.preventDefault()
@@ -430,11 +442,16 @@ watch(currentIndex, () => activeThumbVisible())
           :src="mainSrc"
           :alt="detail.fileName"
           class="media"
+          :class="{ tiny: tinyMedia }"
           :style="{ transform: `scale(${scale})` }"
           draggable="false"
-          @load="imageLoaded = true"
+          @load="onImageLoaded"
           @error="onImageError"
         />
+
+        <div v-if="tinyMedia" class="tiny-hint" role="status">
+          原图 {{ detail?.width ?? '?' }}×{{ detail?.height ?? '?' }}，已放大预览
+        </div>
 
         <div v-if="detail" class="zoom-bar" role="toolbar" aria-label="缩放">
           <el-button text circle size="small" :icon="ZoomOut" aria-label="缩小" @click="zoomOut" />
@@ -648,6 +665,28 @@ watch(currentIndex, () => activeThumbVisible())
   max-height: calc(100vh - 220px);
   background: #000;
 }
+.media.tiny {
+  width: auto;
+  height: auto;
+  min-width: 160px;
+  min-height: 160px;
+  max-width: min(60vw, 480px);
+  max-height: min(60vh, 480px);
+  image-rendering: pixelated;
+  background: repeating-conic-gradient(#1f2937 0 25%, #111827 0 50%) 0 0 / 16px 16px;
+}
+.tiny-hint {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.72);
+  color: #cbd5e1;
+  font-size: 11px;
+  pointer-events: none;
+}
 .zoom-bar {
   position: absolute;
   right: 16px;
@@ -677,15 +716,16 @@ watch(currentIndex, () => activeThumbVisible())
   transform: translateY(-50%);
   width: 44px;
   height: 64px;
-  border: 0;
+  border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 10px;
-  background: rgba(15, 23, 42, 0.5);
-  color: #e5e7eb;
+  background: rgba(30, 41, 59, 0.72);
+  backdrop-filter: blur(6px);
+  color: #f8fafc;
   cursor: pointer;
   display: grid;
   place-items: center;
   font-size: 20px;
-  opacity: 0.55;
+  opacity: 0.7;
   transition: opacity 0.16s ease;
 }
 .canvas:hover .nav-arrow,
@@ -693,7 +733,7 @@ watch(currentIndex, () => activeThumbVisible())
   opacity: 1;
 }
 .nav-arrow:disabled {
-  opacity: 0.2;
+  opacity: 0.35;
   cursor: default;
   pointer-events: none;
 }
