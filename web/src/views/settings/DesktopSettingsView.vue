@@ -371,7 +371,7 @@ onMounted(load)
             <el-switch v-model="row.enabled" :disabled="!isDesktop" @change="toggleWatcher(row)" />
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="130" align="right">
+        <el-table-column label="操作" width="150" fixed="right" class-name="ca-op-col">
           <template #default="{ row }">
             <el-button link size="small" @click="openWatcherDialog(row)">编辑</el-button>
             <el-button link size="small" type="danger" @click="removeWatcher(row)">删除</el-button>

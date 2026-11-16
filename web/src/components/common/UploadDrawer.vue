@@ -238,7 +238,7 @@ function openTaskDrawer(): void {
 .dropzone:hover,
 .dropzone:focus-visible,
 .dropzone.active {
-  border-color: #4f46e5;
+  border-color: var(--ca-brand);
   background: #eef2ff;
 }
 .dropzone.disabled {

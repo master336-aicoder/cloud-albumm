@@ -15,6 +15,16 @@
   --ca-success: #059669;
   --ca-radius: 12px;
   --ca-shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
+
+  /* Element Plus 主题色与品牌色（--ca-brand #4f46e5）保持一致 */
+  --el-color-primary: #4f46e5;
+  --el-color-primary-light-3: #847eed;
+  --el-color-primary-light-5: #a7a2f2;
+  --el-color-primary-light-7: #cac7f7;
+  --el-color-primary-light-8: #dcdafa;
+  --el-color-primary-light-9: #edecfc;
+  --el-color-primary-dark-2: #3f38b7;
+  --el-border-radius-base: 8px;
 }
 
 * {
@@ -233,6 +243,51 @@ button {
 
 .el-table {
   --el-table-border-color: #eef0f5;
+  --el-table-header-bg-color: #f8fafc;
+  --el-table-header-text-color: #475569;
+  --el-table-row-hover-bg-color: #f5f3ff;
+}
+
+/* 表格操作列：统一单行展示，按钮不换行、不压缩 */
+.el-table .ca-op-col .cell {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  gap: 0;
+  overflow: hidden;
+}
+
+.el-table .ca-op-col .cell > * {
+  flex: 0 0 auto;
+}
+
+.el-table .ca-op-col .el-button {
+  white-space: nowrap;
+}
+
+.el-table .ca-op-col .el-button + .el-button {
+  margin-left: 8px;
+}
+
+.el-table .ca-op-col .el-dropdown {
+  margin-left: 8px;
+}
+
+.el-table .ca-op-col .el-dropdown .el-button {
+  margin-left: 0;
+}
+
+/* 按钮风格与主题统一：主按钮使用品牌色，悬停保持同色系 */
+.el-button--primary {
+  --el-button-hover-bg-color: var(--el-color-primary-light-3);
+  --el-button-hover-border-color: var(--el-color-primary-light-3);
+  --el-button-active-bg-color: var(--el-color-primary-dark-2);
+  --el-button-active-border-color: var(--el-color-primary-dark-2);
+}
+
+.el-button.is-link.el-button--primary {
+  color: var(--el-color-primary);
 }
 
 @media (max-width: 768px) {

@@ -302,7 +302,7 @@ onBeforeUnmount(() => taskStore.stopPolling())
               <template #default="{ row }">{{ row.startedAt ? formatDateTime(row.startedAt) : '—' }}</template>
             </el-table-column>
             <el-table-column prop="lastError" label="错误" min-width="160" show-overflow-tooltip />
-            <el-table-column label="操作" width="120">
+            <el-table-column label="操作" width="160" fixed="right" class-name="ca-op-col">
               <template #default="{ row }">
                 <el-button v-if="row.status === 'RUNNING' || row.status === 'QUEUED'" link type="danger" size="small" @click="cancelTask(row.id)">取消</el-button>
                 <el-button v-else-if="row.status === 'FAILED'" link type="primary" size="small" @click="retryTask(row.id)">重试</el-button>

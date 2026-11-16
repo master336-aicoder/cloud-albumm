@@ -514,7 +514,7 @@ function iconOf(node: TreeNode): string {
   accent-color: var(--ca-brand);
 }
 .icon {
-  color: #6366f1;
+  color: var(--ca-brand);
   font-size: 12px;
   width: 14px;
   flex-shrink: 0;

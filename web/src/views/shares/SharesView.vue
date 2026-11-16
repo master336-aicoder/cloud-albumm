@@ -236,7 +236,7 @@ onMounted(async () => {
             <ShareLinkBox :url="shareLink(row)" :title="row.title" />
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="190" fixed="right">
+        <el-table-column label="操作" width="230" fixed="right" class-name="ca-op-col">
           <template #default="{ row }">
             <el-button link size="small" @click="openAudit(row)">审计</el-button>
             <el-button link size="small" @click="openEdit(row)">编辑</el-button>

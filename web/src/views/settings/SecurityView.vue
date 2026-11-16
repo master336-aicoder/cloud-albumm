@@ -210,7 +210,7 @@ onMounted(() => {
         <el-table-column label="最近活跃" width="140">
           <template #default="{ row }">{{ relativeTime(row.lastSeenAt) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="110">
+        <el-table-column label="操作" width="130" fixed="right" class-name="ca-op-col">
           <template #default="{ row }">
             <el-button v-if="!row.current" link type="danger" size="small" @click="revoke(row)">远程注销</el-button>
             <span v-else class="ca-muted small">—</span>

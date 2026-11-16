@@ -291,7 +291,7 @@ onMounted(load)
           <template #default="{ row }">{{ row.lastScanAt ? formatDate(row.lastScanAt, true) : '尚未扫描' }}</template>
         </el-table-column>
         <el-table-column prop="timezone" label="时区" width="130" />
-        <el-table-column label="操作" width="330" fixed="right">
+        <el-table-column label="操作" width="380" fixed="right" class-name="ca-op-col">
           <template #default="{ row }">
             <el-button link size="small" @click="router.push(`/libraries/${row.id}/explorer`)">浏览</el-button>
             <el-button link type="primary" size="small" @click="scan(row)">扫描</el-button>

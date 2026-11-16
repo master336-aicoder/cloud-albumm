@@ -138,7 +138,7 @@ onBeforeUnmount(() => {
             <span class="ca-muted">{{ row.lastSeenAt ? formatDateTime(row.lastSeenAt) : '从未' }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="90" align="right">
+        <el-table-column label="操作" width="120" fixed="right" class-name="ca-op-col">
           <template #default="{ row }">
             <el-button link size="small" type="danger" :icon="SwitchButton" @click="revoke(row)">下线</el-button>
           </template>

@@ -86,6 +86,6 @@ function openSettings(): void {
   padding: 0 2px;
 }
 .gear:hover {
-  color: #4f46e5;
+  color: var(--ca-brand);
 }
 </style>

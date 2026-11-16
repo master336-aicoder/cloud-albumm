@@ -54,7 +54,7 @@ function toggle(): void {
   font-size: 11px;
 }
 .icon {
-  color: #6366f1;
+  color: var(--ca-brand);
   font-size: 12px;
 }
 .label {

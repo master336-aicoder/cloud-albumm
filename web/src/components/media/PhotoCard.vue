@@ -71,7 +71,7 @@ function activate(): void {
   box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.45);
 }
 .ca-photo-card.is-selected {
-  box-shadow: 0 0 0 3px #4f46e5 inset, 0 0 0 1px #4f46e5;
+  box-shadow: 0 0 0 3px var(--ca-brand) inset, 0 0 0 1px var(--ca-brand);
 }
 .ca-photo-badge {
   position: absolute;
@@ -111,8 +111,8 @@ function activate(): void {
   backdrop-filter: blur(4px);
 }
 .ca-photo-check.checked {
-  background: #4f46e5;
-  border-color: #4f46e5;
+  background: var(--ca-brand);
+  border-color: var(--ca-brand);
 }
 .ca-photo-meta {
   position: absolute;

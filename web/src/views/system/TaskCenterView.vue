@@ -161,7 +161,7 @@ onBeforeUnmount(() => {
         <el-table-column prop="lastError" label="错误" min-width="180" show-overflow-tooltip>
           <template #default="{ row }"><span :class="{ 'error-text': row.lastError }">{{ row.lastError || '—' }}</span></template>
         </el-table-column>
-        <el-table-column label="操作" width="150" fixed="right">
+        <el-table-column label="操作" width="160" fixed="right" class-name="ca-op-col">
           <template #default="{ row }">
             <el-button v-if="row.status === 'RUNNING' || row.status === 'QUEUED'" link type="danger" size="small" @click="cancel(row.id)">取消</el-button>
             <el-button v-else-if="row.status === 'FAILED' || row.status === 'RESUMABLE'" link type="primary" size="small" @click="retry(row.id)">重试</el-button>

@@ -546,7 +546,7 @@ onMounted(load)
   height: 38px;
   border-radius: 10px;
   background: linear-gradient(135deg, #eef2ff, #e0f2fe);
-  color: #4f46e5;
+  color: var(--ca-brand);
   font-weight: 800;
   display: grid;
   place-items: center;
@@ -605,7 +605,7 @@ onMounted(load)
   border: 1.5px dashed #c7d2fe;
   border-radius: var(--ca-radius);
   background: #f8faff;
-  color: #6366f1;
+  color: var(--ca-brand);
   min-height: 200px;
   display: flex;
   flex-direction: column;

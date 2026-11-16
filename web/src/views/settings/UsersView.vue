@@ -402,7 +402,7 @@ onMounted(loadUsers)
               </template>
             </el-table-column>
             <el-table-column prop="timezone" label="时区" width="130" />
-            <el-table-column label="操作" width="210" fixed="right">
+            <el-table-column label="操作" width="220" fixed="right" class-name="ca-op-col">
               <template #default="{ row }">
                 <el-button link size="small" @click="openEditUser(row)">编辑</el-button>
                 <el-button link size="small" @click="openQuota(row)">配额</el-button>
@@ -427,7 +427,7 @@ onMounted(loadUsers)
             <el-table-column prop="name" label="名称" min-width="180" />
             <el-table-column prop="description" label="描述" min-width="220" show-overflow-tooltip />
             <el-table-column prop="memberCount" label="成员数" width="100" />
-            <el-table-column label="操作" width="140">
+            <el-table-column label="操作" width="130" fixed="right" class-name="ca-op-col">
               <template #default="{ row }">
                 <el-button link size="small" @click="openMembers(row)">成员</el-button>
               </template>
@@ -453,7 +453,7 @@ onMounted(loadUsers)
               <template #default="{ row }">{{ row.resourceName || `#${row.resourceId}` }}</template>
             </el-table-column>
             <el-table-column prop="permission" label="权限" width="130" />
-            <el-table-column label="操作" width="100">
+            <el-table-column label="操作" width="110" fixed="right" class-name="ca-op-col">
               <template #default="{ row }">
                 <el-button link type="danger" size="small" @click="removeGrant(row)">撤销</el-button>
               </template>
@@ -541,7 +541,7 @@ onMounted(loadUsers)
           <template #default="{ row }">{{ row.displayName || row.username }}</template>
         </el-table-column>
         <el-table-column prop="role" label="组内角色" width="110" />
-        <el-table-column label="操作" width="90">
+        <el-table-column label="操作" width="100" fixed="right" class-name="ca-op-col">
           <template #default="{ row }">
             <el-button link type="danger" size="small" @click="removeMember(row)">移除</el-button>
           </template>
@@ -623,7 +623,7 @@ onMounted(loadUsers)
   height: 30px;
   border-radius: 50%;
   background: #eef2ff;
-  color: #4f46e5;
+  color: var(--ca-brand);
   display: grid;
   place-items: center;
   font-size: 11px;

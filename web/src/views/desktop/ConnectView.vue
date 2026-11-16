@@ -355,7 +355,7 @@ onBeforeUnmount(() => {
   place-items: center;
   font-weight: 800;
   color: #fff;
-  background: linear-gradient(135deg, #6366f1, #22d3ee);
+  background: linear-gradient(135deg, var(--ca-brand), #22d3ee);
 }
 h1 {
   margin: 0;

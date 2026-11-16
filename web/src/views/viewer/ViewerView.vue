@@ -878,7 +878,7 @@ watch(currentIndex, () => activeThumbVisible())
   opacity: 0.55;
 }
 .film-item[data-active='true'] {
-  border-color: #6366f1;
+  border-color: var(--ca-brand);
   opacity: 1;
 }
 .film-item img {
