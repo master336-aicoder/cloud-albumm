@@ -51,7 +51,7 @@ const canvasRef = ref<HTMLElement | null>(null)
 const imageRef = ref<HTMLImageElement | null>(null)
 const filmstripRef = ref<HTMLElement | null>(null)
 
-const pointers = new Map<number, { x: number; y: number }>()
+const pointers = new Map<number, { x: number; y: number; startX: number; startY: number }>()
 let pinchDistance = 0
 let pinchScale = 1
 
@@ -196,9 +196,16 @@ function onDoubleClick(): void {
 }
 
 function onPointerDown(event: PointerEvent): void {
-  const host = event.currentTarget as HTMLElement
-  host.setPointerCapture?.(event.pointerId)
-  pointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
+  const target = event.target as HTMLElement | null
+  // 交互控件（翻页箭头、缩放条、按钮等）不启动画布手势，
+  // 否则 pointer capture 会把 click 重定向到画布，按钮点击失效。
+  if (target?.closest('button, a, input, textarea, select, .zoom-bar, .tiny-hint')) return
+  pointers.set(event.pointerId, {
+    x: event.clientX,
+    y: event.clientY,
+    startX: event.clientX,
+    startY: event.clientY
+  })
   if (pointers.size === 2) {
     const [a, b] = Array.from(pointers.values())
     pinchDistance = Math.hypot(a.x - b.x, a.y - b.y)
@@ -224,7 +231,7 @@ function onPointerUp(event: PointerEvent): void {
   if (pointers.size === 0) {
     pinchDistance = 0
     if (start && scale.value <= 1.05) {
-      const delta = event.clientX - start.x
+      const delta = event.clientX - start.startX
       if (Math.abs(delta) > 80) {
         if (delta > 0) prev()
         else next()
@@ -369,11 +376,15 @@ function onKeydown(event: KeyboardEvent): void {
 
 onMounted(() => {
   window.addEventListener('keydown', onKeydown)
+  window.addEventListener('pointerup', onPointerUp)
+  window.addEventListener('pointercancel', onPointerUp)
   void load()
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown)
+  window.removeEventListener('pointerup', onPointerUp)
+  window.removeEventListener('pointercancel', onPointerUp)
   if (document.fullscreenElement) void document.exitFullscreen()
 })
 
@@ -416,8 +427,6 @@ watch(currentIndex, () => activeThumbVisible())
         @dblclick="onDoubleClick"
         @pointerdown="onPointerDown"
         @pointermove="onPointerMove"
-        @pointerup="onPointerUp"
-        @pointercancel="onPointerUp"
       >
         <div v-if="loading" class="canvas-state">
           <el-skeleton :rows="6" animated />
