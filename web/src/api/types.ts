@@ -252,6 +252,10 @@ export interface Person {
   libraryId: number
   coverUrl?: string
   assetCount: number
+  faceCount?: number
+  hidden?: boolean
+  excluded?: boolean
+  needsReview?: number
 }
 
 export interface CommentItem {

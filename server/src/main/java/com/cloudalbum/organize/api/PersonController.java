@@ -26,16 +26,18 @@ public class PersonController {
     private final PersonService personService;
 
     @GetMapping
-    public ApiResponse<List<OrgDtos.PersonItem>> list(@RequestParam(required = false) Long libraryId) {
-        return ApiResponse.ok(personService.list(libraryId));
+    public ApiResponse<List<OrgDtos.PersonItem>> list(@RequestParam(required = false) Long libraryId,
+                                                      @RequestParam(defaultValue = "false") boolean includeHidden,
+                                                      @RequestParam(defaultValue = "false") boolean includeExcluded) {
+        return ApiResponse.ok(personService.list(libraryId, includeHidden, includeExcluded));
     }
 
     @PatchMapping("/{id}")
     @PreAuthorize("hasAnyRole('OWNER','ADMIN','EDITOR')")
-    public ApiResponse<OrgDtos.PersonItem> rename(@AuthenticationPrincipal CurrentUser user,
+    public ApiResponse<OrgDtos.PersonItem> update(@AuthenticationPrincipal CurrentUser user,
                                                   @PathVariable Long id,
                                                   @RequestBody OrgDtos.UpdatePersonRequest request) {
-        return ApiResponse.ok(personService.rename(id, request.name(), user.id()));
+        return ApiResponse.ok(personService.update(id, request, user.id()));
     }
 
     @PostMapping("/merge")

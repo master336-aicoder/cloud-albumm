@@ -11,6 +11,7 @@ import {
   Fold,
   FolderOpened,
   Lock,
+  MapLocation,
   Monitor,
   Picture,
   Search,
@@ -130,6 +131,10 @@ function submitSearch(value: string): void {
             <el-menu-item index="/people">
               <el-icon><User /></el-icon>
               <template #title>人物</template>
+            </el-menu-item>
+            <el-menu-item index="/map">
+              <el-icon><MapLocation /></el-icon>
+              <template #title>地图</template>
             </el-menu-item>
             <el-menu-item index="/search">
               <el-icon><Search /></el-icon>

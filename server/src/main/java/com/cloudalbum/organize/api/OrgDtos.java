@@ -44,10 +44,10 @@ public final class OrgDtos {
     }
 
     public record PersonItem(Long id, String name, Long libraryId, Long coverAssetId, int assetCount,
-                             String coverUrl) {
+                             String coverUrl, int faceCount, boolean hidden, boolean excluded, int needsReview) {
     }
 
-    public record UpdatePersonRequest(@NotBlank @Size(max = 64) String name) {
+    public record UpdatePersonRequest(@Size(max = 64) String name, Boolean hidden, Boolean excluded) {
     }
 
     public record MergePeopleRequest(@NotNull Long sourceId, @NotNull Long targetId) {

@@ -2,9 +2,10 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Refresh, Search, User } from '@element-plus/icons-vue'
+import { Aim, Camera, Refresh, Search, User } from '@element-plus/icons-vue'
 import type { Person } from '@/api/types'
 import { peopleApi } from '@/api/modules/organize'
+import { faceApi, type ModelInfo } from '@/api/modules/face'
 import { withToken } from '@/api/token'
 import { useLibraryStore } from '@/stores/library'
 import { useAuthStore } from '@/stores/auth'
@@ -24,6 +25,70 @@ const libraryFilter = ref<number | null>(null)
 const mergeSource = ref<Person | null>(null)
 const mergeTarget = ref<number | null>(null)
 const mergeVisible = ref(false)
+const models = ref<ModelInfo[]>([])
+const threshold = ref(0.45)
+const faceRunning = ref(false)
+
+const modelsReady = computed(() =>
+  models.value.some((model) => model.kind === 'FACE_DETECT' && model.available) &&
+  models.value.some((model) => model.kind === 'FACE_EMBED' && model.available)
+)
+
+function currentLibraryId(): number | null {
+  return libraryFilter.value ?? library.currentId ?? null
+}
+
+async function loadModels(): Promise<void> {
+  models.value = await faceApi.models().catch(() => [])
+}
+
+async function indexFaces(): Promise<void> {
+  const id = currentLibraryId()
+  if (!id) {
+    ElMessage.warning('请先选择媒体库')
+    return
+  }
+  faceRunning.value = true
+  try {
+    const task = await faceApi.index(id)
+    ElMessage.success(`人脸索引任务已提交 #${task.taskId}`)
+  } catch (error) {
+    ElMessage.error(errorMessage(error, '提交人脸索引失败'))
+  } finally {
+    faceRunning.value = false
+  }
+}
+
+async function clusterFaces(): Promise<void> {
+  const id = currentLibraryId()
+  if (!id) {
+    ElMessage.warning('请先选择媒体库')
+    return
+  }
+  faceRunning.value = true
+  try {
+    const task = await faceApi.cluster(id, threshold.value)
+    ElMessage.success(`聚类任务已提交 #${task.taskId}（阈值 ${threshold.value}）`)
+  } catch (error) {
+    ElMessage.error(errorMessage(error, '提交聚类失败'))
+  } finally {
+    faceRunning.value = false
+  }
+}
+
+async function resetPerson(person: Person): Promise<void> {
+  try {
+    await ElMessageBox.confirm('重置后该人物的人脸关联会被解除，可用“聚类”重新生成，确认继续？', '重置人物聚类', {
+      type: 'warning'
+    })
+    await faceApi.reset(person.id)
+    ElMessage.success('已重置人物聚类')
+    await load()
+  } catch (error) {
+    if (error === 'cancel' || error === 'close') return
+    ElMessage.error(errorMessage(error, '重置失败'))
+  }
+}
 
 const filtered = computed(() => {
   const q = keyword.value.trim().toLowerCase()
@@ -94,6 +159,7 @@ function open(person: Person): void {
 
 onMounted(async () => {
   if (!library.libraries.length) await library.load()
+  await loadModels()
   await load()
 })
 </script>
@@ -110,6 +176,10 @@ onMounted(async () => {
       <el-select v-model="libraryFilter" placeholder="全部媒体库" clearable style="width: 160px" @change="load">
         <el-option v-for="item in library.libraries" :key="item.id" :label="item.name" :value="item.id" />
       </el-select>
+      <el-input-number v-model="threshold" :min="0.35" :max="0.55" :step="0.01" :precision="2"
+                       size="small" :disabled="!modelsReady" />
+      <el-button :icon="Aim" :disabled="!modelsReady" :loading="faceRunning" @click="clusterFaces">聚类</el-button>
+      <el-button :icon="Camera" :disabled="!modelsReady" :loading="faceRunning" @click="indexFaces">索引人脸</el-button>
       <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
     </div>
 
@@ -131,7 +201,7 @@ onMounted(async () => {
     <div v-else-if="!filtered.length" class="ca-card">
       <EmptyState
         title="还没有人物聚类"
-        description="人物依赖本地人脸模型；AiProvider 当前为占位实现，接入后可在此命名与合并。"
+        description="安装本地模型（scripts/fetch-face-models）后，点击上方“索引人脸”生成聚类；也可在任务中心查看进度。"
         icon="👤"
       />
     </div>
@@ -150,10 +220,12 @@ onMounted(async () => {
           <el-icon v-else :size="30"><User /></el-icon>
         </div>
         <h3>{{ person.name || '未命名人物' }}</h3>
-        <p class="ca-muted">{{ person.assetCount }} 张照片</p>
+        <p class="ca-muted">{{ person.faceCount ?? person.assetCount }} 张照片</p>
+        <el-tag v-if="person.needsReview" size="small" type="warning">待确认 {{ person.needsReview }}</el-tag>
         <div class="person-actions" @click.stop>
           <el-button v-if="auth.can('EDIT_META')" link size="small" @click="rename(person)">命名</el-button>
           <el-button v-if="auth.can('EDIT_META')" link size="small" @click="openMerge(person)">合并</el-button>
+          <el-button v-if="auth.can('EDIT_META')" link type="danger" size="small" @click="resetPerson(person)">重置</el-button>
         </div>
       </article>
     </div>

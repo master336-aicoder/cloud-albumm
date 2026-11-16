@@ -30,7 +30,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /**
  * 补齐功能案例：资产列表筛选、批量操作、树目录生命周期、存储配置校验与不可达降级。
  */
-@SpringBootTest(properties = "app.demo.seed=false")
+@SpringBootTest(properties = {"app.demo.seed=false", "app.ai.face.model-dir=target/no-face-models"})
 @AutoConfigureMockMvc
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
@@ -310,6 +310,52 @@ class TreeAssetApiTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.deleted").value(0))
                 .andExpect(jsonPath("$.data.skipped").value(1));
+    }
+
+    @Test
+    @Order(9)
+    void mapClustersWorkAndFaceDegradesWithoutModels() throws Exception {
+        var gps = new com.cloudalbum.library.domain.Asset();
+        gps.setLibraryId(libraryId);
+        gps.setBackendId(backendId);
+        gps.setStorageKey("geo/beijing.png");
+        gps.setFileName("beijing.png");
+        gps.setMime("image/png");
+        gps.setSizeBytes(200);
+        gps.setContentHash("geo-hash-e2e");
+        gps.setGpsLat(new java.math.BigDecimal("39.904200"));
+        gps.setGpsLon(new java.math.BigDecimal("116.407400"));
+        gps.setStatus(com.cloudalbum.library.domain.AssetStatus.ACTIVE);
+        assetRepository.save(gps);
+
+        var clusters = mockMvc.perform(get("/api/v1/map/clusters?libraryId=" + libraryId
+                        + "&zoom=8&bbox=116,39,117,40").header("Authorization", auth()))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode cells = json(clusters).path("data");
+        assertThat(cells.size()).isGreaterThan(0);
+        assertThat(cells.get(0).path("count").asInt()).isGreaterThan(0);
+        String cell = cells.get(0).path("cell").asText();
+        assertThat(cell).isNotBlank();
+
+        mockMvc.perform(get("/api/v1/map/assets?libraryId=" + libraryId + "&cell=" + cell)
+                        .header("Authorization", auth()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.total").value(org.hamcrest.Matchers.greaterThan(0)));
+
+        mockMvc.perform(get("/api/v1/map/packs").header("Authorization", auth()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data").isArray());
+
+        mockMvc.perform(get("/api/v1/ai/models").header("Authorization", auth()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].available").value(false))
+                .andExpect(jsonPath("$.data[1].available").value(false));
+
+        mockMvc.perform(post("/api/v1/ai:face-index").header("Authorization", auth())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"libraryId\":" + libraryId + "}"))
+                .andExpect(status().isConflict());
     }
 
     @AfterAll

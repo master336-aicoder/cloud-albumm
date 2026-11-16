@@ -98,6 +98,12 @@ const router = createRouter({
           meta: { title: '人物详情' }
         },
         {
+          path: 'map',
+          name: 'map',
+          component: () => import('@/views/map/MapView.vue'),
+          meta: { title: '地图' }
+        },
+        {
           path: 'search',
           name: 'search',
           component: () => import('@/views/search/SearchView.vue'),

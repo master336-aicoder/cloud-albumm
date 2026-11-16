@@ -6,6 +6,7 @@ import com.cloudalbum.common.task.TaskContext;
 import com.cloudalbum.common.task.TaskHandler;
 import com.cloudalbum.common.task.TaskType;
 import com.cloudalbum.common.util.HashUtil;
+import com.cloudalbum.indexing.metadata.GeoExtractor;
 import com.cloudalbum.indexing.metadata.MediaInspector;
 import com.cloudalbum.library.domain.Asset;
 import com.cloudalbum.library.domain.AssetStatus;
@@ -52,6 +53,7 @@ public class ScanTaskHandler implements TaskHandler {
     private final com.cloudalbum.library.repository.AssetPathRepository assetPathRepository;
     private final LibraryService libraryService;
     private final MediaInspector mediaInspector;
+    private final GeoExtractor geoExtractor;
     private final AppProperties props;
     private final ApplicationEventPublisher events;
 
@@ -224,6 +226,17 @@ public class ScanTaskHandler implements TaskHandler {
             asset.setTimeInferred(true);
         }
         asset.setExifStatus(meta.decoded() ? ExifStatus.NONE : ExifStatus.FAILED);
+        try (InputStream gpsStream = adapter.openRead(key, null)) {
+            GeoExtractor.GeoPoint point = geoExtractor.extract(gpsStream);
+            if (point != null) {
+                asset.setGpsLat(java.math.BigDecimal.valueOf(point.lat())
+                        .setScale(6, java.math.RoundingMode.HALF_UP));
+                asset.setGpsLon(java.math.BigDecimal.valueOf(point.lon())
+                        .setScale(6, java.math.RoundingMode.HALF_UP));
+            }
+        } catch (Exception e) {
+            log.debug("gps extract failed key={} reason={}", key, e.getMessage());
+        }
         asset.setVariantStatus(VariantStatus.PENDING);
         asset.setStatus(AssetStatus.ACTIVE);
         asset.setMissCount(0);

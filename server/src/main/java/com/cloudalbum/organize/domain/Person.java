@@ -38,6 +38,23 @@ public class Person {
     @Column(name = "face_count", nullable = false)
     private int faceCount;
 
+    /** 512-d 中心向量（float32 小端），增量聚类维护。 */
+    @Column(name = "centroid")
+    private byte[] centroid;
+
+    @Column(name = "model_version", length = 64)
+    private String modelVersion;
+
+    @Column(nullable = false)
+    private boolean hidden;
+
+    /** 不参与聚类（FR-ORG-006）。 */
+    @Column(nullable = false)
+    private boolean excluded;
+
+    @Column(name = "needs_review_count", nullable = false)
+    private int needsReviewCount;
+
     @Column(name = "created_at", insertable = false, updatable = false)
     private Instant createdAt;
 }

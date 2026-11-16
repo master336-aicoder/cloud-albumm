@@ -100,6 +100,13 @@
             <version>1.0-alpha3</version>
         </dependency>
 
+        <!-- 本地离线：人脸检测/特征推理（CPU，可选模型包） -->
+        <dependency>
+            <groupId>com.microsoft.onnxruntime</groupId>
+            <artifactId>onnxruntime</artifactId>
+            <version>1.20.0</version>
+        </dependency>
+
         <!-- 远程存储协议客户端：SMB2/3、FTP/FTPS、SFTP、WebDAV、S3 兼容 -->
         <dependency>
             <groupId>eu.agno3.jcifs</groupId>
