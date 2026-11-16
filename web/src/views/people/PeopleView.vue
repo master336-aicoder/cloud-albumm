@@ -6,6 +6,7 @@ import { Aim, Camera, Refresh, Search, User } from '@element-plus/icons-vue'
 import type { Person } from '@/api/types'
 import { peopleApi } from '@/api/modules/organize'
 import { faceApi, type ModelInfo } from '@/api/modules/face'
+import { taskApi } from '@/api/modules/task'
 import { withToken } from '@/api/token'
 import { useLibraryStore } from '@/stores/library'
 import { useAuthStore } from '@/stores/auth'
@@ -87,6 +88,50 @@ async function resetPerson(person: Person): Promise<void> {
   } catch (error) {
     if (error === 'cancel' || error === 'close') return
     ElMessage.error(errorMessage(error, '重置失败'))
+  }
+}
+
+async function waitTask(taskId: number, timeoutMs = 180000): Promise<boolean> {
+  const started = Date.now()
+  while (Date.now() - started < timeoutMs) {
+    await new Promise((resolve) => setTimeout(resolve, 1500))
+    const task = await taskApi.get(taskId).catch(() => null)
+    if (!task) continue
+    if (task.status === 'SUCCEEDED') return true
+    if (task.status === 'FAILED' || task.status === 'CANCELLED') return false
+  }
+  return false
+}
+
+/** 手动触发“人物识别”：人脸索引 → 等待完成 → 自动聚类。 */
+async function recognizePeople(): Promise<void> {
+  const id = currentLibraryId()
+  if (!id) {
+    ElMessage.warning('请先选择媒体库')
+    return
+  }
+  faceRunning.value = true
+  try {
+    const index = await faceApi.index(id)
+    ElMessage.info(`人物识别：人脸索引 #${index.taskId} 已提交，完成后自动聚类`)
+    const ok = await waitTask(index.taskId)
+    if (!ok) {
+      ElMessage.warning('人脸索引未成功或超时，已跳过聚类')
+      return
+    }
+    const cluster = await faceApi.cluster(id, threshold.value)
+    const clustered = await waitTask(cluster.taskId)
+    if (!clustered) {
+      ElMessage.warning(`人脸索引 #${index.taskId} 完成，但聚类 #${cluster.taskId} 未成功或超时`)
+      await load()
+      return
+    }
+    ElMessage.success(`人物识别完成：索引 #${index.taskId} → 聚类 #${cluster.taskId}`)
+    await load()
+  } catch (error) {
+    ElMessage.error(errorMessage(error, '提交人物识别失败'))
+  } finally {
+    faceRunning.value = false
   }
 }
 
@@ -178,8 +223,8 @@ onMounted(async () => {
       </el-select>
       <el-input-number v-model="threshold" :min="0.35" :max="0.55" :step="0.01" :precision="2"
                        size="small" :disabled="!modelsReady" />
+      <el-button type="primary" :icon="Camera" :disabled="!modelsReady" :loading="faceRunning" @click="recognizePeople">人物识别</el-button>
       <el-button :icon="Aim" :disabled="!modelsReady" :loading="faceRunning" @click="clusterFaces">聚类</el-button>
-      <el-button :icon="Camera" :disabled="!modelsReady" :loading="faceRunning" @click="indexFaces">索引人脸</el-button>
       <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
     </div>
 

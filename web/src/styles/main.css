@@ -60,8 +60,9 @@ button {
 }
 
 .ca-page {
+  width: 95%;
+  max-width: none;
   padding: 24px;
-  max-width: 1440px;
   margin: 0 auto;
 }
 

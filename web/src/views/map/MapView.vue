@@ -5,7 +5,7 @@ import maplibregl from 'maplibre-gl'
 import type { GeoJSONSource } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Delete, Refresh } from '@element-plus/icons-vue'
+import { Delete, Location, Refresh } from '@element-plus/icons-vue'
 import type { ClusterCell, MapAsset, MapPack } from '@/api/modules/geo'
 import { geoApi } from '@/api/modules/geo'
 import { withToken } from '@/api/token'
@@ -264,6 +264,19 @@ async function refreshAll(): Promise<void> {
   await load()
 }
 
+async function indexGeo(): Promise<void> {
+  if (!libraryId.value) {
+    ElMessage.warning('请先选择媒体库')
+    return
+  }
+  try {
+    const task = await geoApi.geoIndex(libraryId.value)
+    ElMessage.success(`地点索引任务已提交 #${task.taskId}，完成后点击“刷新”`)
+  } catch (error) {
+    ElMessage.error(errorMessage(error, '提交地点索引失败'))
+  }
+}
+
 onMounted(async () => {
   await library.load()
   await loadPacks()
@@ -293,6 +306,7 @@ onBeforeUnmount(destroyMap)
         <span class="ca-muted small">缩放 {{ zoom }}</span>
         <el-slider v-model="zoom" :min="3" :max="13" :step="1" style="width: 140px" @change="load" />
       </div>
+      <el-button :icon="Location" @click="indexGeo">地点索引</el-button>
       <el-button :icon="Delete" @click="packsVisible = true">瓦片包</el-button>
       <el-button :icon="Refresh" :loading="loading" @click="refreshAll">刷新</el-button>
     </div>

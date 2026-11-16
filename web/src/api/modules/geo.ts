@@ -61,5 +61,10 @@ export const geoApi = {
 
   remove(name: string): Promise<void> {
     return request.delete<void>(`/map/packs/${encodeURIComponent(name)}`)
+  },
+
+  /** 手动触发照片地点索引（EXIF GPS 重解析任务）。 */
+  geoIndex(libraryId: number): Promise<InstallTask> {
+    return request.post<InstallTask>('/ai:geo-index', { libraryId })
   }
 }
