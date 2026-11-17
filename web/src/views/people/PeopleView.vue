@@ -5,13 +5,15 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Aim, Camera, Refresh, Search, User } from '@element-plus/icons-vue'
 import type { Person } from '@/api/types'
 import { peopleApi } from '@/api/modules/organize'
-import { faceApi, type ModelInfo } from '@/api/modules/face'
+import { faceApi } from '@/api/modules/face'
 import { taskApi } from '@/api/modules/task'
 import { withToken } from '@/api/token'
 import { useLibraryStore } from '@/stores/library'
 import { useAuthStore } from '@/stores/auth'
 import EmptyState from '@/components/common/EmptyState.vue'
 import { contractHint, errorMessage, isContractPending } from '@/utils/error'
+import PeopleActionReason from './PeopleActionReason.vue'
+import { MODEL_REASON_TO_UI, REASON_TEXT, pickPrimaryReason, type ReasonCode } from './reasonPriority'
 
 const router = useRouter()
 const library = useLibraryStore()
@@ -26,22 +28,113 @@ const libraryFilter = ref<number | null>(null)
 const mergeSource = ref<Person | null>(null)
 const mergeTarget = ref<number | null>(null)
 const mergeVisible = ref(false)
-const models = ref<ModelInfo[]>([])
 const threshold = ref(0.45)
 const faceRunning = ref(false)
 
-const modelsReady = computed(() =>
-  models.value.some((model) => model.kind === 'FACE_DETECT' && model.available) &&
-  models.value.some((model) => model.kind === 'FACE_EMBED' && model.available)
+type ModelState = 'loading' | 'ready' | 'unavailable' | 'probe-failed'
+const modelState = ref<ModelState>('loading')
+const modelReason = ref<ReasonCode | null>(null)
+const probeError = ref<ReasonCode | null>(null)
+const rechecking = ref(false)
+
+const canEdit = computed(() => auth.can('EDIT_META'))
+const hasLibrary = computed(() => currentLibraryId() !== null)
+
+const primaryReason = computed<ReasonCode | null>(() =>
+  pickPrimaryReason([
+    probeError.value ?? (modelState.value === 'probe-failed' ? 'BACKEND_UNREACHABLE' : null),
+    !canEdit.value ? 'FORBIDDEN' : null,
+    modelState.value === 'unavailable' ? modelReason.value : null,
+    !hasLibrary.value ? 'NO_LIBRARY' : null
+  ])
 )
+
+const canManageSystem = computed(() => auth.isAdmin)
+const isEditorOnly = computed(() => auth.isEditor && !auth.isAdmin)
+const repairableReason = computed(() =>
+  ['MODEL_MISSING', 'MODEL_CORRUPTED', 'ENGINE_FAILED'].includes(primaryReason.value ?? '')
+)
+const showSettingsLink = computed(() => canManageSystem.value && repairableReason.value)
+const editorHint = computed(() => isEditorOnly.value && repairableReason.value)
+
+const indexDisabled = computed(() =>
+  faceRunning.value ||
+  !canEdit.value ||
+  !hasLibrary.value ||
+  modelState.value === 'loading' ||
+  modelState.value === 'unavailable' ||
+  modelState.value === 'probe-failed'
+)
+
+const clusterDisabled = computed(() => faceRunning.value || !canEdit.value || !hasLibrary.value)
 
 function currentLibraryId(): number | null {
   return libraryFilter.value ?? library.currentId ?? null
 }
 
-async function loadModels(): Promise<void> {
-  models.value = await faceApi.models().catch(() => [])
+function statusOf(error: unknown): number | undefined {
+  if (typeof error !== 'object' || error === null || !('status' in error)) return undefined
+  const value = (error as { status?: unknown }).status
+  return typeof value === 'number' ? value : undefined
 }
+
+async function loadModels(): Promise<void> {
+  modelState.value = 'loading'
+  const controller = new AbortController()
+  const timer = window.setTimeout(() => controller.abort(), 2500)
+  try {
+    const result = await faceApi.models({ signal: controller.signal })
+    const detectReady = result.some((model) => model.kind === 'FACE_DETECT' && model.available)
+    const embedReady = result.some((model) => model.kind === 'FACE_EMBED' && model.available)
+    if (detectReady && embedReady) {
+      modelState.value = 'ready'
+      modelReason.value = null
+      probeError.value = null
+    } else {
+      const reason = result.find((model) => model.reason !== 'OK')?.reason
+      modelReason.value = reason ? MODEL_REASON_TO_UI[reason] : 'MODEL_MISSING'
+      modelState.value = 'unavailable'
+    }
+  } catch (error) {
+    const status = statusOf(error)
+    if (status === 401) {
+      modelState.value = 'loading'
+      return
+    }
+    if (status === 403) {
+      modelReason.value = 'FORBIDDEN'
+      modelState.value = 'unavailable'
+      probeError.value = null
+    } else if (status === 404 || status === 405) {
+      modelReason.value = 'API_MISSING'
+      modelState.value = 'unavailable'
+      probeError.value = null
+    } else if (typeof status === 'number' && status >= 500) {
+      probeError.value = 'SERVER_ERROR'
+      modelState.value = 'probe-failed'
+    } else {
+      probeError.value = 'BACKEND_UNREACHABLE'
+      modelState.value = 'probe-failed'
+    }
+  } finally {
+    window.clearTimeout(timer)
+  }
+}
+
+async function recheck(): Promise<void> {
+  if (rechecking.value) return
+  rechecking.value = true
+  try {
+    await loadModels()
+  } finally {
+    rechecking.value = false
+  }
+}
+
+const indexReasonText = computed(() => {
+  const code = primaryReason.value
+  return code ? REASON_TEXT[code] : null
+})
 
 async function indexFaces(): Promise<void> {
   const id = currentLibraryId()
@@ -49,12 +142,16 @@ async function indexFaces(): Promise<void> {
     ElMessage.warning('请先选择媒体库')
     return
   }
+  if (indexDisabled.value) return
   faceRunning.value = true
   try {
     const task = await faceApi.index(id)
     ElMessage.success(`人脸索引任务已提交 #${task.taskId}`)
   } catch (error) {
-    ElMessage.error(errorMessage(error, '提交人脸索引失败'))
+    const status = statusOf(error)
+    if (status === 409) ElMessage.error('人脸模型不可用，请按原因区指引安装模型并重启后端')
+    else if (status === 403) ElMessage.error('无执行权限（需编辑者及以上）')
+    else ElMessage.error(errorMessage(error, '提交人脸索引失败'))
   } finally {
     faceRunning.value = false
   }
@@ -66,12 +163,27 @@ async function clusterFaces(): Promise<void> {
     ElMessage.warning('请先选择媒体库')
     return
   }
+  if (clusterDisabled.value) return
   faceRunning.value = true
   try {
     const task = await faceApi.cluster(id, threshold.value)
+    if (task.existing) {
+      if (task.status === 'SUCCEEDED') {
+        await ElMessageBox.confirm('已存在同参数聚类结果，是否重新聚类？', '重复聚类', { type: 'info' })
+        const forced = await faceApi.cluster(id, threshold.value, undefined, true)
+        ElMessage.success(`已重新提交聚类任务 #${forced.taskId}（阈值 ${threshold.value}）`)
+      } else {
+        ElMessage.info(`已有同参数聚类任务进行中 #${task.taskId}`)
+      }
+      return
+    }
     ElMessage.success(`聚类任务已提交 #${task.taskId}（阈值 ${threshold.value}）`)
   } catch (error) {
-    ElMessage.error(errorMessage(error, '提交聚类失败'))
+    if (error === 'cancel' || error === 'close') return
+    const status = statusOf(error)
+    if (status === 400) ElMessage.warning('暂无可聚类人脸，请先完成人物识别')
+    else if (status === 403) ElMessage.error('无执行权限（需编辑者及以上）')
+    else ElMessage.error(errorMessage(error, '提交聚类失败'))
   } finally {
     faceRunning.value = false
   }
@@ -110,6 +222,7 @@ async function recognizePeople(): Promise<void> {
     ElMessage.warning('请先选择媒体库')
     return
   }
+  if (indexDisabled.value) return
   faceRunning.value = true
   try {
     const index = await faceApi.index(id)
@@ -119,7 +232,7 @@ async function recognizePeople(): Promise<void> {
       ElMessage.warning('人脸索引未成功或超时，已跳过聚类')
       return
     }
-    const cluster = await faceApi.cluster(id, threshold.value)
+    const cluster = await faceApi.cluster(id, threshold.value, undefined, true)
     const clustered = await waitTask(cluster.taskId)
     if (!clustered) {
       ElMessage.warning(`人脸索引 #${index.taskId} 完成，但聚类 #${cluster.taskId} 未成功或超时`)
@@ -129,7 +242,10 @@ async function recognizePeople(): Promise<void> {
     ElMessage.success(`人物识别完成：索引 #${index.taskId} → 聚类 #${cluster.taskId}`)
     await load()
   } catch (error) {
-    ElMessage.error(errorMessage(error, '提交人物识别失败'))
+    const status = statusOf(error)
+    if (status === 409) ElMessage.error('人脸模型不可用，请按原因区指引安装模型并重启后端')
+    else if (status === 403) ElMessage.error('无执行权限（需编辑者及以上）')
+    else ElMessage.error(errorMessage(error, '提交人物识别失败'))
   } finally {
     faceRunning.value = false
   }
@@ -198,6 +314,10 @@ async function merge(): Promise<void> {
   }
 }
 
+function goSettings(): void {
+  void router.push({ name: 'system-settings', query: { tab: 'components', focus: 'face.model' } })
+}
+
 function open(person: Person): void {
   void router.push({ name: 'person-detail', params: { id: person.id } })
 }
@@ -214,7 +334,7 @@ onMounted(async () => {
     <div class="ca-toolbar">
       <div>
         <h2 class="ca-page-title">人物</h2>
-        <p class="ca-page-subtitle">人脸聚类结果 · 命名与合并只影响索引，不修改原件</p>
+        <p class="ca-page-subtitle">人脸聚类结果 · 聚类不依赖模型，可单独执行 · 命名与合并只影响索引，不修改原件</p>
       </div>
       <div class="spacer" />
       <el-input v-model="keyword" placeholder="搜索人物" clearable :prefix-icon="Search" style="width: 180px" />
@@ -222,11 +342,33 @@ onMounted(async () => {
         <el-option v-for="item in library.libraries" :key="item.id" :label="item.name" :value="item.id" />
       </el-select>
       <el-input-number v-model="threshold" :min="0.35" :max="0.55" :step="0.01" :precision="2"
-                       size="small" :disabled="!modelsReady" />
-      <el-button type="primary" :icon="Camera" :disabled="!modelsReady" :loading="faceRunning" @click="recognizePeople">人物识别</el-button>
-      <el-button :icon="Aim" :disabled="!modelsReady" :loading="faceRunning" @click="clusterFaces">聚类</el-button>
+                       size="small" :disabled="clusterDisabled" />
+      <el-button type="primary" :icon="Camera" :disabled="indexDisabled" :loading="faceRunning" @click="recognizePeople">人物识别</el-button>
+      <el-button :icon="Aim" :disabled="clusterDisabled" :loading="faceRunning" @click="clusterFaces">聚类</el-button>
+      <el-button :icon="Refresh" :loading="rechecking" @click="recheck">重新检测</el-button>
       <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
     </div>
+
+    <PeopleActionReason
+      v-if="indexReasonText && primaryReason"
+      :reason-code="primaryReason"
+      :title="indexReasonText.title"
+      :summary="indexReasonText.summary"
+      :hint="indexReasonText.hint"
+      :severity="indexReasonText.severity"
+      :actions-visible="showSettingsLink || editorHint"
+    >
+      <template #actions>
+        <el-button
+          v-if="showSettingsLink"
+          type="primary"
+          size="small"
+          data-action="goto-face-settings"
+          @click="goSettings"
+        >前往系统设置</el-button>
+        <span v-else-if="editorHint" class="ca-muted">请联系管理员在系统设置中安装/重载模型</span>
+      </template>
+    </PeopleActionReason>
 
     <div v-if="loading" class="ca-card">
       <el-skeleton :rows="5" animated />
@@ -246,7 +388,7 @@ onMounted(async () => {
     <div v-else-if="!filtered.length" class="ca-card">
       <EmptyState
         title="还没有人物聚类"
-        description="安装本地模型（scripts/fetch-face-models）后，点击上方“索引人脸”生成聚类；也可在任务中心查看进度。"
+        description="安装本地模型（pwsh scripts/fetch-face-models.ps1，目标 &lt;数据根&gt;/models/face）后，点击上方“人物识别”；聚类不依赖模型，可单独执行。"
         icon="👤"
       />
     </div>

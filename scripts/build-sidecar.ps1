@@ -14,9 +14,11 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
+. "$root\scripts\lib\maven-env.ps1"
+Set-MavenRepoEnv
 
 Write-Host '[1/4] 构建后端单 Jar…' -ForegroundColor Cyan
-& "$root\server\mvnw.cmd" -f "$root\server\pom.xml" -q -DskipTests package
+& "$root\server\mvnw.cmd" -f "$root\server\pom.xml" -q -DskipTests clean package
 if ($LASTEXITCODE -ne 0) { throw 'Maven 打包失败' }
 
 $jar = Join-Path $root $JarPath
@@ -27,6 +29,9 @@ if (-not (Test-Path $jar)) {
     if (-not $candidate) { throw "未找到服务端 Jar：$JarPath" }
     $jar = $candidate.FullName
 }
+
+& "$root\scripts\check-release-artifact.ps1" -Jar $jar
+if ($LASTEXITCODE -ne 0) { throw '发布物校验失败：jar 缺少 geo 模块或前端/字形资源' }
 
 $resources = Join-Path $root 'desktop\src-tauri\resources'
 New-Item -ItemType Directory -Force -Path $resources | Out-Null

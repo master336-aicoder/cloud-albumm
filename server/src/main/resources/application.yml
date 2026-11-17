@@ -63,11 +63,46 @@ spring:
 app:
   instance-name: CloudAlbum
   secret-key: ${APP_SECRET_KEY:}
+  ai:
+    face:
+      enabled: true
+      model-dir: ./data/models/face
+      install:
+        enabled: true
+        connect-timeout-ms: 15000
+        read-timeout-ms: 1800000
+        total-timeout-ms: 600000
+        max-concurrent: 1
+        min-bytes: 1024
+        allow-http-loopback: false
+        sources:
+          official:
+            detect:
+              url: "https://github.com/opencv/opencv_zoo/raw/refs/tags/4.9.0/models/face_detection_yunet/face_detection_yunet_2023mar.onnx"
+              sha256: "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"
+              expected-bytes: 232589
+            embed:
+              url: "https://github.com/deepinsight/insightface/releases/download/v0.7/buffalo_sc.zip"
+              sha256: "57d31b56b6ffa911c8a73cfc1707c73cab76efe7f13b675a05223bf42de47c72"
+              member: "w600k_mbf.onnx"
+              member-sha256: "9cc6e4a75f0e2bf0b1aed94578f144d15175f357bdc05e815e5c4a02b319eb4f"
+              expected-bytes: 14969382
+      reload:
+        timeout-ms: 30000
+  system:
+    glyph-dir: ""
+    pmtiles-cli: data/pmtiles-bin/pmtiles.exe
+    pmtiles-web-pkg: web/node_modules/pmtiles/package.json
+    probe-timeout-ms: 500
   jwt:
     issuer: cloudalbum
     access-ttl: 15m
     refresh-ttl: 7d
     share-session-ttl: 30m
+  map:
+    offline: true
+    # 离线瓦片包目录。相对路径按进程工作目录解析；生产由 APP_DATA_DIR 决定，运维可用 MAP_PACK_DIR 覆盖。
+    pack-dir: "${MAP_PACK_DIR:${APP_DATA_DIR:./data}/maps}"
   cache-dir: ./data/cache
   upload-dir: ./data/uploads
   backup-dir: ./data/backup

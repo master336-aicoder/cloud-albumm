@@ -7,7 +7,7 @@ param(
   [string]$Url,
   [string]$File,
   [string]$Sha256,
-  [string]$PackDir = "server/data/maps"
+  [string]$PackDir = "data/maps"
 )
 
 $ErrorActionPreference = "Stop"
@@ -46,6 +46,11 @@ try {
   [IO.File]::WriteAllText((Join-Path $dir "$Name.manifest.json"), $manifest, (New-Object Text.UTF8Encoding($false)))
   Write-Host "installed $target"
   Write-Host "sha256=$hash"
+  . (Join-Path $PSScriptRoot "lib/map-pack-probe.ps1")
+  $runtimeDir = Resolve-MapPackDir -Root "$root"
+  if ([System.IO.Path]::GetFullPath($dir).TrimEnd('\', '/') -ne $runtimeDir.TrimEnd('\', '/')) {
+    Write-Warning "安装目录与运行期扫描目录 $runtimeDir 不一致；请用 -PackDir 或 MAP_PACK_DIR 对齐。"
+  }
 } finally {
   if (Test-Path $temp) { Remove-Item $temp -Force -ErrorAction SilentlyContinue }
 }

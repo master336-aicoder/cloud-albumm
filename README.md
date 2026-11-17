@@ -87,6 +87,12 @@ npm --prefix web install
 npm --prefix web run dev
 ```
 
+> Maven 本地仓库默认 `D:\maven\repo`（用户级 `~/.m2/settings.xml`）。如需临时切换：
+>
+> ```powershell
+> .\server\mvnw.cmd -f server/pom.xml -Dmaven.repo.local=$env:MAVEN_REPO_LOCAL spring-boot:run "-Dspring-boot.run.profiles=dev"
+> ```
+
 ### 3.4 默认账号
 
 | 账号 | 口令 | 角色 |

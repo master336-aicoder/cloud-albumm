@@ -409,6 +409,27 @@ export interface SystemInfo {
   [key: string]: string
 }
 
+export type ComponentStatus = 'NORMAL' | 'DEGRADED' | 'MISSING' | 'UNKNOWN'
+
+export interface SystemComponentItem {
+  id: string
+  group: 'component' | 'toolchain'
+  groupLabel: string
+  name: string
+  status: ComponentStatus
+  summary: string
+  detail?: Record<string, number | boolean | string>
+  hint?: string
+  durationMs?: number
+}
+
+export interface SystemComponents {
+  components: SystemComponentItem[]
+  toolchain: SystemComponentItem[]
+  checkedAt: string
+  snapshotNote: string
+}
+
 export interface BatchResult {
   succeeded: number
   failed: Array<{ assetId: number; code: string }>

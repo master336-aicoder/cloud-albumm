@@ -13,6 +13,10 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
+. "$PSScriptRoot/lib/map-pack-probe.ps1"
+. "$PSScriptRoot/lib/maven-env.ps1"
+Write-MapPackSummary -Summary (Get-MapPackSummary -Root $root)
+
 if (-not $env:JAVA_HOME) {
     $env:JAVA_HOME = 'D:\Programs\Java\jdk-21'
 }
@@ -24,8 +28,10 @@ $jobs = @()
 
 if (-not $SkipServer) {
     Write-Host '启动后端（dev profile，H2 内存库）…' -ForegroundColor Cyan
+    Set-MavenRepoEnv
+$mvnArgs = @('-f', "$root\server\pom.xml", 'spring-boot:run', '-Dspring-boot.run.profiles=dev')
     $server = Start-Process -FilePath "$root\server\mvnw.cmd" `
-        -ArgumentList @('-f', "$root\server\pom.xml", 'spring-boot:run', '-Dspring-boot.run.profiles=dev') `
+        -ArgumentList $mvnArgs `
         -WorkingDirectory $root -PassThru -WindowStyle Minimized
     $jobs += $server
     Start-Sleep -Seconds 8

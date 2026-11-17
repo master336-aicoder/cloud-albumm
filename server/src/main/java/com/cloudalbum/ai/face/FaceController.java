@@ -23,7 +23,7 @@ import java.util.List;
 public class FaceController {
 
     private final FaceService faceService;
-    private final ModelRegistry modelRegistry;
+    private final FaceModelDiagnosticsService diagnostics;
 
     @PostMapping("/ai:face-index")
     @PreAuthorize("hasAnyRole('OWNER','ADMIN','EDITOR')")
@@ -42,8 +42,8 @@ public class FaceController {
     }
 
     @GetMapping("/ai/models")
-    public ApiResponse<List<ModelRegistry.ModelInfo>> models() {
-        return ApiResponse.ok(modelRegistry.models());
+    public ApiResponse<List<FaceDtos.ModelStatus>> models() {
+        return ApiResponse.ok(diagnostics.models());
     }
 
     @GetMapping("/assets/{assetId}/faces")

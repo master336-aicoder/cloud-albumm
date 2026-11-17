@@ -1,5 +1,5 @@
 import { request } from '../http'
-import type { AuditLog, ConfigItem, PageResult, SystemInfo, TaskItem } from '../types'
+import type { AuditLog, ConfigItem, PageResult, SystemComponents, SystemInfo, TaskItem } from '../types'
 
 export const systemApi = {
   summary(): Promise<Record<string, number | string>> {
@@ -7,6 +7,9 @@ export const systemApi = {
   },
   info(): Promise<SystemInfo> {
     return request.get<SystemInfo>('/system/info')
+  },
+  components(): Promise<SystemComponents> {
+    return request.get<SystemComponents>('/system/components', { silent: true })
   },
   configs(): Promise<ConfigItem[]> {
     return request.get<ConfigItem[]>('/configs')

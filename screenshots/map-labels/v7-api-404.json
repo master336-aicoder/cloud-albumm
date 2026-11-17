@@ -1,0 +1,65 @@
+{
+  "scenario": "v7-api-404",
+  "url": "http://localhost:5173/map",
+  "apiBase": "http://localhost:8080",
+  "browser": "msedge.exe",
+  "mode": "headless",
+  "intercepted": 3,
+  "rounds": [
+    {
+      "round": 1,
+      "path": "/map",
+      "alertCount": 1,
+      "alertTexts": [
+        "地图服务不可用（请确认后端版本包含 geo 模块）\n\n瓦片包接口请求失败，已降级为内置中国国界底图；地名与矢量符号不可用。"
+      ],
+      "toastCount": 0,
+      "canvas": {
+        "w": 826,
+        "h": 480
+      },
+      "intercepted": 1
+    },
+    {
+      "round": 2,
+      "path": "/map",
+      "alertCount": 1,
+      "alertTexts": [
+        "地图服务不可用（请确认后端版本包含 geo 模块）\n\n瓦片包接口请求失败，已降级为内置中国国界底图；地名与矢量符号不可用。"
+      ],
+      "toastCount": 0,
+      "canvas": {
+        "w": 826,
+        "h": 480
+      },
+      "intercepted": 1
+    },
+    {
+      "round": 3,
+      "path": "/map",
+      "alertCount": 1,
+      "alertTexts": [
+        "地图服务不可用（请确认后端版本包含 geo 模块）\n\n瓦片包接口请求失败，已降级为内置中国国界底图；地名与矢量符号不可用。"
+      ],
+      "toastCount": 0,
+      "canvas": {
+        "w": 826,
+        "h": 480
+      },
+      "intercepted": 1
+    }
+  ],
+  "alertCount": 1,
+  "alertTexts": [
+    "地图服务不可用（请确认后端版本包含 geo 模块）\n\n瓦片包接口请求失败，已降级为内置中国国界底图；地名与矢量符号不可用。"
+  ],
+  "toastCount": 0,
+  "canvas": {
+    "w": 826,
+    "h": 480
+  },
+  "screenshot": "screenshots/map-labels/03-api-404.png",
+  "exitCode": 0,
+  "startedAt": "2026-11-17T00:48:14.679Z",
+  "finishedAt": "2026-11-17T00:48:28.539Z"
+}

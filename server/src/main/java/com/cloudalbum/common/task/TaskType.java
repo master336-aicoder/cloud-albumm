@@ -9,5 +9,7 @@ public enum TaskType {
     /** 人脸：增量聚类 */
     FACE_CLUSTER,
     /** 地图：在线安装 PMTiles 瓦片包（下载 + 校验） */
-    MAP_PACK_INSTALL
+    MAP_PACK_INSTALL,
+    /** 人脸模型受控安装（下载 + 校验 + 热重载） */
+    FACE_MODEL_INSTALL
 }

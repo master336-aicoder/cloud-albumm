@@ -1,0 +1,48 @@
+{
+  "scenario": "v6-v7-inject",
+  "rounds": [
+    {
+      "mode": "404",
+      "expect": "API_MISSING",
+      "count": 1,
+      "codes": [
+        "API_MISSING"
+      ],
+      "text": "接口不可用\n\n当前后端版本不包含模型状态接口（/api/v1/ai/models）。\n\n升级后端到包含该接口的版本，或确认反向代理未拦截 /api/v1。",
+      "indexDisabled": true,
+      "clusterDisabled": false,
+      "pass": true
+    },
+    {
+      "mode": "500",
+      "expect": "SERVER_ERROR",
+      "count": 1,
+      "codes": [
+        "SERVER_ERROR"
+      ],
+      "text": "检测失败（服务异常）\n\n模型状态接口返回服务端错误（5xx），暂时无法判断模型状态。\n\n查看后端日志，恢复后点击“重新检测”。",
+      "indexDisabled": true,
+      "clusterDisabled": false,
+      "pass": true
+    },
+    {
+      "mode": "timeout",
+      "expect": "BACKEND_UNREACHABLE",
+      "count": 1,
+      "codes": [
+        "BACKEND_UNREACHABLE"
+      ],
+      "text": "后端不可达\n\n无法连接后端服务，暂时无法判断人脸模型状态。\n\n确认后端已启动（默认 http://localhost:8080）后点击“重新检测”。",
+      "indexDisabled": true,
+      "clusterDisabled": false,
+      "pass": true
+    }
+  ],
+  "injectedCount": 3,
+  "allPass": true,
+  "fingerprint": {
+    "web": "http://localhost:5173",
+    "browser": "msedge.exe"
+  },
+  "finishedAt": "2026-11-17T10:01:54.974Z"
+}

@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 /**
  * 本地 ONNX 人脸引擎：YuNet 检测 + MobileFaceNet 特征（CPU）。
@@ -37,31 +38,67 @@ public class OnnxFaceEngine {
     private static final float NMS_IOU = 0.3f;
 
     private final ModelRegistry registry;
+    private final FaceEngineStatus engineStatus;
 
-    private volatile OrtEnvironment env;
-    private volatile OrtSession detectSession;
-    private volatile OrtSession embedSession;
+    private FaceSessionFactory sessionFactory = new OrtSessionFactory();
+    private final ReentrantReadWriteLock sessionLock = new ReentrantReadWriteLock();
+    private volatile FaceSessionFactory.Sessions sessions;
 
     @PostConstruct
     public void init() {
         if (!registry.available()) {
+            engineStatus.markSkipped();
             return;
         }
         try {
-            env = OrtEnvironment.getEnvironment();
-            OrtSession.SessionOptions options = new OrtSession.SessionOptions();
-            options.setIntraOpNumThreads(Math.max(1, Math.min(4, Runtime.getRuntime().availableProcessors())));
-            detectSession = env.createSession(registry.detectModel().toString(), options);
-            embedSession = env.createSession(registry.embedModel().toString(), options);
-            log.info("face engine ready: dir={} version={}", registry.modelDir(), registry.version());
+            reload();
+            log.info("face engine ready: version={}", registry.version());
         } catch (Exception e) {
-            log.warn("face engine init failed: {}", e.getMessage());
-            closeQuietly();
+            engineStatus.markFailed(e);
+            log.warn("face engine init failed: category={}", engineStatus.snapshot().failureCategory());
         }
     }
 
+    /** 锁外新建 → 写锁内交换 → 写锁内关闭旧会话；失败不触碰旧快照。 */
+    public void reload() throws Exception {
+        FaceSessionFactory.Sessions created = sessionFactory.create(registry);
+        FaceSessionFactory.Sessions old;
+        sessionLock.writeLock().lock();
+        try {
+            old = sessions;
+            sessions = created;
+        } finally {
+            sessionLock.writeLock().unlock();
+        }
+        if (old != null) {
+            old.close();
+        }
+        engineStatus.markReady();
+    }
+
+    /** 安装前释放文件句柄；是否 reattach 由调用方决定。 */
+    public void detachForInstall() {
+        FaceSessionFactory.Sessions old;
+        sessionLock.writeLock().lock();
+        try {
+            old = sessions;
+            sessions = null;
+        } finally {
+            sessionLock.writeLock().unlock();
+        }
+        if (old != null) {
+            old.close();
+        }
+        engineStatus.markSkipped();
+    }
+
     public boolean available() {
-        return detectSession != null && embedSession != null;
+        return sessions != null;
+    }
+
+    /** 测试钩子：仅同包可见，用于注入假会话工厂。 */
+    void useSessionFactory(FaceSessionFactory factory) {
+        this.sessionFactory = factory;
     }
 
     public String version() {
@@ -69,7 +106,8 @@ public class OnnxFaceEngine {
     }
 
     public List<Detection> detect(BufferedImage source) {
-        if (!available()) {
+        FaceSessionFactory.Sessions snapshot = sessions;
+        if (snapshot == null) {
             return List.of();
         }
         int w = source.getWidth();
@@ -102,11 +140,11 @@ public class OnnxFaceEngine {
             }
         }
 
-        String inputName = detectSession.getInputNames().iterator().next();
-        try (OnnxTensor tensor = OnnxTensor.createTensor(env, FloatBuffer.wrap(data),
+        String inputName = snapshot.detect().getInputNames().iterator().next();
+        try (OnnxTensor tensor = OnnxTensor.createTensor(snapshot.env(), FloatBuffer.wrap(data),
                 new long[]{1, 3, DETECT_SIZE, DETECT_SIZE});
-             OrtSession.Result result = detectSession.run(Map.of(inputName, tensor))) {
-            List<Detection> raw = detectSession.getOutputNames().contains("bbox_8")
+             OrtSession.Result result = snapshot.detect().run(Map.of(inputName, tensor))) {
+            List<Detection> raw = snapshot.detect().getOutputNames().contains("bbox_8")
                     ? parseScrfd(result, padX, padY, scale)
                     : parseSingle(result, padX, padY, scale);
             return nms(raw).stream().limit(10).toList();
@@ -212,7 +250,8 @@ public class OnnxFaceEngine {
     }
 
     public byte[] embed(BufferedImage aligned) {
-        if (!available()) {
+        FaceSessionFactory.Sessions snapshot = sessions;
+        if (snapshot == null) {
             return null;
         }
         float[] input = new float[3 * EMBED_SIZE * EMBED_SIZE];
@@ -229,10 +268,10 @@ public class OnnxFaceEngine {
                 input[2 * plane + idx] = (b - 127.5f) / 128f;
             }
         }
-        String inputName = embedSession.getInputNames().iterator().next();
-        try (OnnxTensor tensor = OnnxTensor.createTensor(env, FloatBuffer.wrap(input),
+        String inputName = snapshot.embed().getInputNames().iterator().next();
+        try (OnnxTensor tensor = OnnxTensor.createTensor(snapshot.env(), FloatBuffer.wrap(input),
                 new long[]{1, 3, EMBED_SIZE, EMBED_SIZE});
-             OrtSession.Result result = embedSession.run(Map.of(inputName, tensor))) {
+             OrtSession.Result result = snapshot.embed().run(Map.of(inputName, tensor))) {
             Object value = result.get(0).getValue();
             float[] vector = toVector(value);
             return vector == null ? null : FloatVectorCodec.encode(FloatVectorCodec.normalize(vector));
@@ -281,20 +320,6 @@ public class OnnxFaceEngine {
         return union <= 0 ? 0 : inter / union;
     }
 
-    private void closeQuietly() {
-        try {
-            if (detectSession != null) {
-                detectSession.close();
-            }
-            if (embedSession != null) {
-                embedSession.close();
-            }
-        } catch (Exception ignored) {
-            // ignore
-        }
-        detectSession = null;
-        embedSession = null;
-    }
 
     public static BufferedImage readImage(InputStream in) {
         try {

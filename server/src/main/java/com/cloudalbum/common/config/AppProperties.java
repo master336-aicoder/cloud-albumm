@@ -4,6 +4,7 @@ import lombok.Data;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -22,6 +23,8 @@ public class AppProperties {
     private String uploadDir = "./data/uploads";
     private String backupDir = "./data/backup";
 
+    private Ai ai = new Ai();
+    private SystemProbe system = new SystemProbe();
     private Task task = new Task();
     private Library library = new Library();
     private Thumb thumb = new Thumb();
@@ -37,6 +40,59 @@ public class AppProperties {
     public static class Desktop {
         /** 单机模式（Tauri sidecar）：仅绑定回环地址时生效 */
         private boolean enabled = false;
+    }
+
+    @Data
+    public static class Ai {
+        private Face face = new Face();
+    }
+
+    @Data
+    public static class Face {
+        private String modelDir = "./data/models/face";
+        private boolean enabled = true;
+        private Install install = new Install();
+        private Reload reload = new Reload();
+    }
+
+    @Data
+    public static class Install {
+        private boolean enabled = true;
+        private int connectTimeoutMs = 15_000;
+        private int readTimeoutMs = 1_800_000;
+        private int totalTimeoutMs = 600_000;
+        private int maxConcurrent = 1;
+        private long minBytes = 1_024;
+        private boolean allowHttpLoopback = false;
+        private Map<String, Source> sources = new LinkedHashMap<>();
+    }
+
+    @Data
+    public static class Source {
+        private Endpoint detect = new Endpoint();
+        private Endpoint embed = new Endpoint();
+    }
+
+    @Data
+    public static class Endpoint {
+        private String url = "";
+        private String sha256 = "";
+        private String member = "";
+        private String memberSha256 = "";
+        private long expectedBytes = 0;
+    }
+
+    @Data
+    public static class Reload {
+        private long timeoutMs = 30_000;
+    }
+
+    @Data
+    public static class SystemProbe {
+        private String glyphDir = "";
+        private String pmtilesCli = "data/pmtiles-bin/pmtiles.exe";
+        private String pmtilesWebPkg = "web/node_modules/pmtiles/package.json";
+        private long probeTimeoutMs = 500;
     }
 
     @Data

@@ -93,6 +93,8 @@ public class SecurityConfig {
                 "/favicon.ico",
                 "/index.html",
                 "/assets/**",
+                "/fonts/**",
+                "/geo/**",
                 "/"
         ));
         // 单机模式：仅绑定 127.0.0.1 时开放优雅停机，供桌面 sidecar 使用

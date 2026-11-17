@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Download, Refresh, Upload } from '@element-plus/icons-vue'
 import type { AuditLog, ConfigItem, SystemInfo, TaskItem } from '@/api/types'
@@ -7,14 +8,25 @@ import { systemApi } from '@/api/modules/system'
 import { useTaskStore } from '@/stores/task'
 import { useAuthStore } from '@/stores/auth'
 import EmptyState from '@/components/common/EmptyState.vue'
+import SystemComponentsPanel from './SystemComponentsPanel.vue'
 import { contractHint, errorMessage, isContractPending } from '@/utils/error'
 import { formatBytes, formatDateTime } from '@/utils/format'
 import { downloadFile } from '@/api/http'
 
+const route = useRoute()
 const taskStore = useTaskStore()
 const auth = useAuthStore()
 
-const activeTab = ref('overview')
+const TAB_NAMES = ['overview', 'tasks', 'config', 'audit', 'components', 'backup']
+
+function normalizeTab(value: unknown): string {
+  return typeof value === 'string' && TAB_NAMES.includes(value) ? value : 'overview'
+}
+
+const activeTab = ref(normalizeTab(route.query.tab))
+watch(() => route.query.tab, (value) => {
+  activeTab.value = normalizeTab(value)
+})
 const summary = ref<Record<string, number | string>>({})
 const info = ref<SystemInfo | null>(null)
 const metricsLoading = ref(false)
@@ -361,6 +373,10 @@ onBeforeUnmount(() => taskStore.stopPolling())
             <el-pagination v-model:current-page="auditPage" :page-size="auditSize" :total="auditTotal" layout="prev, pager, next" background @current-change="loadAudits" />
           </div>
         </div>
+      </el-tab-pane>
+
+      <el-tab-pane label="组件与工具包" name="components" lazy>
+        <SystemComponentsPanel />
       </el-tab-pane>
 
       <el-tab-pane v-if="auth.isOwner" label="备份与恢复" name="backup">

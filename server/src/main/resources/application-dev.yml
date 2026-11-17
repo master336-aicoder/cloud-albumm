@@ -6,3 +6,4 @@ logging:
 app:
   demo:
     seed: true
+  

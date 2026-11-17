@@ -27,6 +27,8 @@ const assets = ref<MapAsset[]>([])
 const selectedCell = ref<string | null>(null)
 const loading = ref(false)
 const emptyHint = ref(false)
+/** 瓦片包加载状态：none=正常，empty=接口成功但无包，api=接口失败或后端缺模块。 */
+const packsError = ref<'none' | 'api' | 'empty'>('none')
 const packsVisible = ref(false)
 const installing = ref(false)
 const onlineName = ref('')
@@ -75,7 +77,14 @@ function thumb(id: number): string {
 }
 
 async function loadPacks(): Promise<void> {
-  packs.value = await geoApi.packs().catch(() => [])
+  try {
+    const result = await geoApi.packs()
+    packs.value = result
+    packsError.value = result.length ? 'none' : 'empty'
+  } catch {
+    packs.value = []
+    packsError.value = 'api'
+  }
 }
 
 async function load(): Promise<void> {
@@ -142,7 +151,7 @@ function initMap(): void {
   const sources: Record<string, unknown> = {}
   const layers: Record<string, unknown>[] = []
   if (pack && pack.tileType === 1) {
-    // PMTiles 矢量包：pmtiles 协议 + Protomaps 基础样式（过滤 symbol 层，避免依赖在线字体）
+    // PMTiles 矢量包：pmtiles 协议 + Protomaps 基础样式 + 中文标注层
     registerPmtiles()
     sources.protomaps = {
       type: 'vector',
@@ -151,8 +160,18 @@ function initMap(): void {
       maxzoom: pack.maxZoom ?? 8
     }
     const flavor = namedFlavor('light')
-    for (const layer of basemapLayers('protomaps', flavor)) {
-      if (layer.type !== 'symbol') {
+    const allLayers = [
+      ...basemapLayers('protomaps', flavor),
+      ...basemapLayers('protomaps', flavor, { labelsOnly: true, lang: 'zh-Hans' })
+    ]
+    for (const layer of allLayers) {
+      if (layer.type === 'symbol') {
+        const clone = {
+          ...layer,
+          layout: { ...((layer as { layout?: Record<string, unknown> }).layout ?? {}), 'text-font': ['Noto Sans Regular'] }
+        }
+        layers.push(clone as unknown as Record<string, unknown>)
+      } else {
         layers.push(layer as unknown as Record<string, unknown>)
       }
     }
@@ -187,16 +206,26 @@ function initMap(): void {
     : CHINA_CENTER
   map = new maplibregl.Map({
     container: mapEl.value,
-    style: { version: 8, sources: sources as never, layers: layers as never },
+    style: {
+      version: 8,
+      glyphs: '/fonts/{fontstack}/{range}.pbf',
+      sources: sources as never,
+      layers: layers as never
+    },
     center,
     zoom: initialZoom,
     renderWorldCopies: false,
     maxZoom: pack ? (pack.maxZoom ?? 6) : 8,
+    localIdeographFontFamily: "'Noto Sans SC','Microsoft YaHei','PingFang SC',sans-serif",
     attributionControl: false
   })
   map.on('error', () => {
     // 底图数据缺失时保持静默，聚合点与空状态仍然可用
   })
+  if (import.meta.env.DEV) {
+    // 开发态调试句柄（生产构建不注入）
+    ;(window as unknown as { __map?: maplibregl.Map }).__map = map
+  }
   map.on('load', () => {
     if (!map) return
     map.addSource('clusters', {
@@ -345,7 +374,7 @@ onBeforeUnmount(destroyMap)
       <div>
         <h2 class="ca-page-title">地图</h2>
         <p class="ca-page-subtitle">
-          按 GPS 网格聚合（geohash） · 默认加载本地 PMTiles 瓦片包（data/maps），未安装时使用内置中国国界
+          按 GPS 网格聚合（geohash） · 默认加载本地 PMTiles 瓦片包，未安装时使用内置中国国界
         </p>
       </div>
       <div class="spacer" />
@@ -372,7 +401,7 @@ onBeforeUnmount(destroyMap)
     </div>
 
     <el-alert
-      v-if="emptyHint"
+      v-if="emptyHint && activePack"
       class="offline-hint"
       type="info"
       :closable="false"
@@ -381,13 +410,31 @@ onBeforeUnmount(destroyMap)
       description="可点击右上角“地点索引”重新解析 EXIF GPS；底图仍可正常浏览。"
     />
     <el-alert
-      v-if="!activePack"
+      v-if="!activePack && packsError === 'api'"
+      class="offline-hint"
+      type="warning"
+      :closable="false"
+      show-icon
+      title="地图服务不可用（请确认后端版本包含 geo 模块）"
+      description="瓦片包接口请求失败，已降级为内置中国国界底图；地名与矢量符号不可用。"
+    />
+    <el-alert
+      v-else-if="!activePack && packsError === 'empty'"
+      class="offline-hint"
+      type="info"
+      :closable="false"
+      show-icon
+      title="未检测到瓦片包"
+      description="地名不可用；安装矢量瓦片包后自动切换。瓦片包目录配置见部署手册 §5.1。"
+    />
+    <el-alert
+      v-else-if="!activePack"
       class="offline-hint"
       type="info"
       :closable="false"
       show-icon
       title="内置中国底图（离线国界）"
-      description="当前使用内置中国国界示意底图；安装 PMTiles 瓦片包（栅格或矢量）后自动切换为本地瓦片底图。"
+      description="检测到瓦片包但暂不可用（未安装或解析失败）；标题栏“瓦片包”可重新安装。"
     />
     <el-alert
       v-else
@@ -486,7 +533,7 @@ onBeforeUnmount(destroyMap)
         <el-button :loading="installing" @click="uploadPack">上传安装</el-button>
       </el-form>
       <p class="ca-muted small">
-        离线导入也可在运维侧直接拷贝到 <code>data/maps/</code> 后点击“刷新”，见部署手册 §5.1。
+        离线导入也可在运维侧直接拷贝到本地瓦片包目录（见部署手册 §5.1）后点击“刷新”。
       </p>
     </el-drawer>
   </div>

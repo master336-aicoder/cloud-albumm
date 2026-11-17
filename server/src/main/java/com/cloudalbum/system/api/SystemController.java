@@ -3,6 +3,8 @@ package com.cloudalbum.system.api;
 import com.cloudalbum.common.api.ApiResponse;
 import com.cloudalbum.common.api.PageResult;
 import com.cloudalbum.common.security.CurrentUser;
+import com.cloudalbum.system.diagnostics.SystemComponentsDtos;
+import com.cloudalbum.system.diagnostics.SystemComponentsService;
 import com.cloudalbum.system.service.ConfigService;
 import com.cloudalbum.system.service.SystemService;
 import lombok.RequiredArgsConstructor;
@@ -25,6 +27,7 @@ public class SystemController {
 
     private final SystemService systemService;
     private final ConfigService configService;
+    private final SystemComponentsService componentsService;
 
     @GetMapping("/system/metrics/summary")
     public ApiResponse<Map<String, Object>> summary() {
@@ -33,7 +36,13 @@ public class SystemController {
 
     @GetMapping("/system/info")
     public ApiResponse<Map<String, Object>> info() {
-        return ApiResponse.ok(Map.of("name", "CloudAlbum", "version", "0.1.0", "runtime", "H2 in-memory"));
+        return ApiResponse.ok(Map.of("name", "CloudAlbum", "version", AppVersion.CURRENT, "runtime", "H2 in-memory"));
+    }
+
+    @GetMapping("/system/components")
+    @PreAuthorize("hasAnyRole('OWNER','ADMIN')")
+    public ApiResponse<SystemComponentsDtos.SystemComponents> components() {
+        return ApiResponse.ok(componentsService.probe());
     }
 
     @GetMapping("/audit-logs")

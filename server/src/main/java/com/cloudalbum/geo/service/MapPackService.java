@@ -68,9 +68,49 @@ public class MapPackService {
             }
             return packs;
         } catch (Exception e) {
-            log.warn("map packs scan failed: {}", e.getMessage());
+            log.warn("map.packs scan failed dir={}", dir, e);
             return List.of();
         }
+    }
+
+    /** 只读包头事实：不计算哈希、不调用 dir()（避免重建目录）。 */
+    public List<PackFacts> scanHeaderFacts() {
+        Path scanDir = Path.of(packDir).toAbsolutePath().normalize();
+        if (!Files.isDirectory(scanDir)) {
+            return List.of();
+        }
+        try (var stream = Files.list(scanDir)) {
+            return stream
+                    .filter(path -> path.getFileName().toString().toLowerCase().endsWith(".pmtiles"))
+                    .filter(Files::isRegularFile)
+                    .sorted()
+                    .limit(16)
+                    .map(this::headerFacts)
+                    .toList();
+        } catch (Exception e) {
+            log.warn("map.packs header scan failed", e);
+            return List.of();
+        }
+    }
+
+    private PackFacts headerFacts(Path path) {
+        String fileName = path.getFileName().toString();
+        String name = fileName.substring(0, fileName.length() - ".pmtiles".length());
+        long size = 0;
+        try {
+            size = Files.size(path);
+        } catch (Exception ignored) {
+            // size 保持 0
+        }
+        try {
+            PMTilesReader.Header header = PMTilesReader.readHeader(path);
+            return new PackFacts(name, size, true, header.minZoom(), header.maxZoom());
+        } catch (Exception e) {
+            return new PackFacts(name, size, false, -1, -1);
+        }
+    }
+
+    public record PackFacts(String name, long sizeBytes, boolean parsable, int minZoom, int maxZoom) {
     }
 
     public GeoDtos.MapPack describe(Path path) {

@@ -19,6 +19,9 @@ spring:
 
 app:
   instance-name: CloudAlbum Desktop
+  map:
+    # 桌面端不预置 65MB 瓦片包：可选资源包解压到该目录，否则走内置中国底图降级。
+    pack-dir: "${MAP_PACK_DIR:${APP_DATA_DIR:./data}/maps}"
   desktop:
     enabled: true
   demo:

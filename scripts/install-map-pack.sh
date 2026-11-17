@@ -5,7 +5,7 @@
 #   bash scripts/install-map-pack.sh -n cn -f /opt/pkg/cn.pmtiles
 set -euo pipefail
 
-NAME=""; URL=""; FILE=""; SHA=""; PACK_DIR="server/data/maps"
+NAME=""; URL=""; FILE=""; SHA=""; PACK_DIR="data/maps"
 while getopts "n:u:f:s:d:" opt; do
   case "$opt" in
     n) NAME="$OPTARG" ;;
@@ -54,3 +54,13 @@ printf '{"name":"%s","source":"%s","sha256":"%s","installedAt":"%s"}\n' \
 
 echo "installed $TARGET"
 echo "sha256=$HASH"
+RUNTIME_DIR="${MAP_PACK_DIR:-${APP_DATA_DIR:-./data}/maps}"
+case "$RUNTIME_DIR" in
+  /*) ;;
+  *) RUNTIME_DIR="$ROOT/$RUNTIME_DIR" ;;
+esac
+RUNTIME_DIR="$(realpath -m "$RUNTIME_DIR" 2>/dev/null || printf '%s' "$RUNTIME_DIR")"
+DIR_NORM="$(realpath -m "$DIR" 2>/dev/null || printf '%s' "$DIR")"
+if [ "$DIR_NORM" != "$RUNTIME_DIR" ]; then
+  echo "WARN: 安装目录 $DIR_NORM 与运行期扫描目录 $RUNTIME_DIR 不一致；请用 -d 或 MAP_PACK_DIR 对齐。" >&2
+fi

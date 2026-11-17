@@ -25,6 +25,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 /** 人脸聚类编排：任务提交、资产人脸查询、拆分/重置。 */
@@ -32,7 +33,8 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class FaceService {
 
-    private final ModelRegistry registry;
+    private final FaceModelDiagnosticsService diagnostics;
+    private final FaceOperationGuard guard;
     private final ObjectProvider<TaskSubmitter> taskSubmitterProvider;
     private final LibraryRepository libraryRepository;
     private final FaceRepository faceRepository;
@@ -42,8 +44,11 @@ public class FaceService {
 
     public FaceDtos.TaskResponse index(Long userId, FaceDtos.FaceIndexRequest request) {
         Library library = requireLibrary(request.libraryId());
-        if (!registry.available()) {
-            throw new BizException(ErrorCode.COM_006, "人脸模型未安装，请先运行 scripts/fetch-face-models");
+        guard.assertIndexAllowed();
+        if (!diagnostics.ready()) {
+            throw new BizException(ErrorCode.COM_006,
+                    "人脸模型不可用（原因：" + diagnostics.reason() + "）。请执行 pwsh scripts/fetch-face-models.ps1，目标目录 "
+                            + diagnostics.dirAlias() + "；或在系统设置重载引擎后再试；安装后需重启后端");
         }
         List<Long> assetIds = request.assetIds() == null ? List.of() : request.assetIds();
         Map<String, Object> payload = new HashMap<>();
@@ -52,18 +57,34 @@ public class FaceService {
                 + Instant.now().getEpochSecond() / 60;
         TaskSubmitter.TaskRef ref = taskSubmitterProvider.getObject().submit(TaskSpec.of(
                 TaskType.FACE_INDEX, library.getId(), null, payload, key, userId));
-        return new FaceDtos.TaskResponse(ref.taskId(), ref.status());
+        return new FaceDtos.TaskResponse(ref.taskId(), ref.status(), null);
     }
 
     public FaceDtos.TaskResponse cluster(Long userId, FaceDtos.FaceClusterRequest request) {
         Library library = requireLibrary(request.libraryId());
+        if (faceRepository.countByLibraryId(library.getId()) == 0) {
+            throw new BizException(ErrorCode.COM_002, "暂无可聚类人脸，请先完成人物识别");
+        }
         double threshold = request.threshold() == null ? 0.45 : Math.max(0.35, Math.min(0.55, request.threshold()));
         boolean full = Boolean.TRUE.equals(request.full());
         Map<String, Object> payload = Map.of("threshold", threshold, "full", full);
-        String key = "face-cluster:" + library.getId() + ":" + threshold + ":" + full;
-        TaskSubmitter.TaskRef ref = taskSubmitterProvider.getObject().submit(TaskSpec.of(
+        String baseKey = clusterKey(library.getId(), threshold, full);
+        TaskSubmitter submitter = taskSubmitterProvider.getObject();
+        boolean force = Boolean.TRUE.equals(request.force());
+        if (!force) {
+            Optional<TaskSubmitter.TaskRef> existing = submitter.findByIdempotencyKey(baseKey);
+            if (existing.isPresent()) {
+                return new FaceDtos.TaskResponse(existing.get().taskId(), existing.get().status(), true);
+            }
+        }
+        String key = force ? baseKey + ":" + UUID.randomUUID().toString().substring(0, 8) : baseKey;
+        TaskSubmitter.TaskRef ref = submitter.submit(TaskSpec.of(
                 TaskType.FACE_CLUSTER, library.getId(), null, payload, key, userId));
-        return new FaceDtos.TaskResponse(ref.taskId(), ref.status());
+        return new FaceDtos.TaskResponse(ref.taskId(), ref.status(), false);
+    }
+
+    private static String clusterKey(Long libraryId, double threshold, boolean full) {
+        return "face-cluster:" + libraryId + ":" + threshold + ":" + full;
     }
 
     public List<FaceDtos.FaceItem> facesOfAsset(Long assetId) {

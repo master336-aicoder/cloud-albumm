@@ -1,0 +1,19 @@
+{
+  "scenario": "v3-face-install",
+  "reason": {
+    "code": "ENGINE_FAILED",
+    "text": "人脸引擎加载失败\n\n模型文件存在，但 ONNX 引擎初始化失败（详见后端日志分类）。\n\n可在系统设置中重新加载引擎；仍失败请重启后端。\n\n前往系统设置"
+  },
+  "jumpUrl": "http://localhost:5173/settings/system?tab=components&focus=face.model",
+  "hasJumpButton": true,
+  "highlighted": true,
+  "inViewport": true,
+  "actionButtons": [
+    "install-face-model",
+    "reload-face-engine",
+    "verify-face-model",
+    "recheck-components"
+  ],
+  "forbiddenControls": false,
+  "pass": true
+}

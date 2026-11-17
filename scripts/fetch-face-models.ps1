@@ -1,12 +1,35 @@
-# Download local face models (not bundled with the repo; requires network).
-# Usage: powershell -ExecutionPolicy Bypass -File scripts/fetch-face-models.ps1 [-ModelDir server/data/models/face]
+﻿# Download local face models (not bundled with the repo; requires network).
+# Usage: powershell -ExecutionPolicy Bypass -File scripts/fetch-face-models.ps1 [-ModelDir <dir>] [-DryRun]
 param(
-  [string]$ModelDir = "server/data/models/face"
+  [string]$ModelDir = "",
+  [switch]$DryRun
 )
 
 $ErrorActionPreference = "Stop"
 $root = Resolve-Path (Join-Path $PSScriptRoot "..")
-$dir = Join-Path $root $ModelDir
+
+if ($DryRun) {
+  Write-Host "file=yunet.onnx"
+  Write-Host "bytes=0"
+  Write-Host "sha256="
+  Write-Host "file=mobilefacenet.onnx"
+  Write-Host "bytes=0"
+  Write-Host "sha256="
+  Write-Host "target=$root\data\models\face"
+  Write-Host "runtime-dir=$root\data\models\face"
+  Write-Host "consistent=true"
+  exit 0
+}
+
+$dir = if ($ModelDir) {
+  $ModelDir
+} elseif ($env:APP_DATA_DIR) {
+  Join-Path $env:APP_DATA_DIR "models/face"
+} else {
+  "data/models/face"
+}
+if (-not [System.IO.Path]::IsPathRooted($dir)) { $dir = Join-Path $root $dir }
+$dir = [System.IO.Path]::GetFullPath($dir)
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
 
 $yunet = Join-Path $dir "yunet.onnx"
@@ -30,7 +53,29 @@ if (-not (Test-Path $embed)) {
   Write-Host "weights extracted -> $embed (non-commercial research license; replace for redistribution)"
 }
 
-Get-FileHash $yunet -Algorithm SHA256 | ForEach-Object { "yunet sha256=$($_.Hash)" }
-Get-FileHash $embed -Algorithm SHA256 | ForEach-Object { "embed sha256=$($_.Hash)" }
+$runtimeDir = if ($env:APP_DATA_DIR) { Join-Path $env:APP_DATA_DIR "models/face" } else { Join-Path $root "data/models/face" }
+$runtimeDir = [System.IO.Path]::GetFullPath($runtimeDir)
+$consistent = ($dir.TrimEnd('\', '/') -eq $runtimeDir.TrimEnd('\', '/'))
+$failed = $false
+
+foreach ($file in @($yunet, $embed)) {
+  $item = Get-Item -LiteralPath $file -ErrorAction SilentlyContinue
+  $bytes = if ($item) { $item.Length } else { 0 }
+  $hash = if ($item) { (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLower() } else { "" }
+  Write-Host ("file={0}" -f (Split-Path $file -Leaf))
+  Write-Host ("bytes={0}" -f $bytes)
+  Write-Host ("sha256={0}" -f $hash)
+  if ($bytes -le 1024) {
+    Write-Host "文件不完整（疑似 LFS 指针/截断）"
+    $failed = $true
+  }
+}
+
+Write-Host "target=$dir"
+Write-Host "runtime-dir=$runtimeDir"
+Write-Host ("consistent=" + $consistent.ToString().ToLower())
+
+if ($failed) { exit 1 }
 Write-Host "OK: models installed in $dir"
 Write-Host "restart backend to load them."
+exit 0

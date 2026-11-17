@@ -40,4 +40,5 @@ Write-Host "CloudAlbum 启动：port=$Port data=$DataDir jar=$Jar" -ForegroundCo
 
 & java "-Xms256m" "-Xmx$Heap" "-XX:+UseG1GC" `
     "-Dfile.encoding=UTF-8" "-Duser.timezone=Asia/Shanghai" `
+    "-Djavax.net.ssl.trustStoreType=WINDOWS-ROOT" `
     -jar $Jar "--spring.profiles.active=prod" "--server.port=$Port"

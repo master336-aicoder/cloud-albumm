@@ -3,6 +3,7 @@ package com.cloudalbum.system.task;
 import com.cloudalbum.common.config.AppProperties;
 import com.cloudalbum.common.exception.BizException;
 import com.cloudalbum.common.exception.ErrorCode;
+import com.cloudalbum.common.task.NonRetryableTaskException;
 import com.cloudalbum.common.task.TaskContext;
 import com.cloudalbum.common.task.TaskHandler;
 import com.cloudalbum.common.task.TaskSpec;
@@ -30,6 +31,7 @@ import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -118,6 +120,33 @@ public class InMemoryTaskEngine implements TaskSubmitter, ApplicationRunner {
     public boolean hasActiveTask(Long libraryId, TaskType type) {
         return !taskRepository.findByLibraryIdAndTypeAndStatusIn(libraryId, type,
                 List.of(TaskStatus.QUEUED, TaskStatus.RUNNING, TaskStatus.RESUMABLE)).isEmpty();
+    }
+
+    @Override
+    public Optional<TaskRef> findByIdempotencyKey(String key) {
+        return taskRepository.findByIdempotencyKey(key)
+                .map(task -> new TaskRef(task.getId(), task.getStatus().name()));
+    }
+
+    @Override
+    public void cancelTask(Long taskId, TaskType type) {
+        TaskEntity task = taskRepository.findById(taskId)
+                .orElseThrow(() -> new BizException(ErrorCode.SYS_001));
+        if (task.getType() != type) {
+            throw new BizException(ErrorCode.SYS_002, "任务类型不匹配");
+        }
+        cancel(taskId);
+    }
+
+    /** 只读快照：不改变 worker 循环与队列语义。 */
+    public TaskEngineStats stats() {
+        return new TaskEngineStats(
+                props.getTask().getWorkers(),
+                queue.size(),
+                taskRepository.countByStatus(TaskStatus.RUNNING),
+                taskRepository.countByStatus(TaskStatus.FAILED),
+                props.getTask().getMaxAttempts(),
+                running);
     }
 
     @Transactional
@@ -240,7 +269,8 @@ public class InMemoryTaskEngine implements TaskSubmitter, ApplicationRunner {
             }
         } catch (Exception e) {
             log.warn("task failed id={} type={}", finalId, task.getType(), e);
-            fail(taskRepository.findById(finalId).orElse(task), e.getMessage(), true);
+            boolean retryable = !(e instanceof NonRetryableTaskException);
+            fail(taskRepository.findById(finalId).orElse(task), e.getMessage(), retryable);
         } finally {
             cancelFlags.remove(finalId);
         }
