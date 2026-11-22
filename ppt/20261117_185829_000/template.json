@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 1,
+  "id": "white-blue-work-report",
+  "name": "白底蓝阶图文工作汇报",
+  "format": "slide-deck",
+  "usage": "chrome-template",
+  "category": "preset",
+  "chrome": {
+    "file": "template.pptx",
+    "pageCount": 1,
+    "slideIndex": 0,
+    "canvas": {
+      "width": 1280,
+      "height": 720,
+      "unit": "px"
+    },
+    "contentRegion": {
+      "x": 72,
+      "y": 140,
+      "cx": 1136,
+      "cy": 510,
+      "unit": "px",
+      "intentionalEmpty": true
+    },
+    "fields": {
+      "section": {
+        "placeholder": "[SECTION]",
+        "box": {
+          "x": 92.0,
+          "y": 44.0,
+          "cx": 500.0,
+          "cy": 44.0
+        }
+      },
+      "source": {
+        "placeholder": "[SOURCE]",
+        "box": {
+          "x": 72.0,
+          "y": 674.0,
+          "cx": 1000.0,
+          "cy": 24.0
+        }
+      },
+      "page": {
+        "placeholder": "[PAGE]",
+        "box": {
+          "x": 1110.0,
+          "y": 674.0,
+          "cx": 98.0,
+          "cy": 24.0
+        }
+      }
+    },
+    "preview": {
+      "file": "preview/chrome.png",
+      "sha256": "3654d9ad95e130346635d9aabb838bdc7d4b95c0962cb3f9fbe57cc3e772bd78",
+      "width": 1280,
+      "height": 720
+    },
+    "sha256": "bc01ebf48b0e27909baa2aae32447ac20d36915f3b5ce587b4cef906305c73f4"
+  }
+}

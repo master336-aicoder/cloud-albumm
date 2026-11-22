@@ -94,6 +94,18 @@ app:
     pmtiles-cli: data/pmtiles-bin/pmtiles.exe
     pmtiles-web-pkg: web/node_modules/pmtiles/package.json
     probe-timeout-ms: 500
+  bootstrap:
+    library:
+      enabled: true
+      path: ${APP_LOCAL_LIBRARY_ROOT:}
+      name: 本地下载图库
+      album-name: 默认相册
+      read-only: true
+      include-subdir: true
+      scan-below-asset-count: 1
+      forbidden-roots: [web]
+      owner-username: ""
+      fail-fast: false
   jwt:
     issuer: cloudalbum
     access-ttl: 15m

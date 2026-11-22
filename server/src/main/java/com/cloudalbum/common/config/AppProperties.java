@@ -25,6 +25,7 @@ public class AppProperties {
 
     private Ai ai = new Ai();
     private SystemProbe system = new SystemProbe();
+    private Bootstrap bootstrap = new Bootstrap();
     private Task task = new Task();
     private Library library = new Library();
     private Thumb thumb = new Thumb();
@@ -93,6 +94,25 @@ public class AppProperties {
         private String pmtilesCli = "data/pmtiles-bin/pmtiles.exe";
         private String pmtilesWebPkg = "web/node_modules/pmtiles/package.json";
         private long probeTimeoutMs = 500;
+    }
+
+    @Data
+    public static class Bootstrap {
+        private Library library = new Library();
+
+        @Data
+        public static class Library {
+            private boolean enabled = true;
+            private String path = "";
+            private String name = "本地下载图库";
+            private String albumName = "默认相册";
+            private boolean readOnly = true;
+            private boolean includeSubdir = true;
+            private int scanBelowAssetCount = 1;
+            private List<String> forbiddenRoots = List.of("web");
+            private String ownerUsername = "";
+            private boolean failFast = false;
+        }
     }
 
     @Data

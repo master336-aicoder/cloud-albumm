@@ -1,6 +1,9 @@
 ---
 topics: [sop, workflow]
 doc_kind: note
+owner: tech-lead
+last_reviewed: 2026-11-17
+update_triggers: [流程变更, 工具链变更]
 created: 2026-11-16
 ---
 
